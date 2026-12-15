@@ -1,0 +1,60 @@
+name: Publish wheel to PyPI
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (for example, 0.11.0)'
+        required: true
+        type: string
+      sha256:
+        description: 'SHA-256 of the approved release wheel'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.10'
+      - name: Download and verify the release wheel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          wheel="melitra-${RELEASE_VERSION}-py3-none-any.whl"
+          gh release download "v$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$wheel" --dir dist
+          echo "$SHA256  dist/$wheel" | sha256sum --check
+          python -m pip install twine
+          python -m twine check --strict "dist/$wheel"
+          python -m pip install "dist/$wheel"
+          python -c 'import os; from importlib.metadata import version; assert version("melitra") == os.environ["RELEASE_VERSION"]'
+          melitra --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-wheel
+          path: dist/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-wheel
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
