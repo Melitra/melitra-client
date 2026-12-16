@@ -18,6 +18,6 @@ The default suite uses fixtures. Leave `MELITRA_LIVE_STYLE_EVAL_ID` unset for lo
 
 ## Build a distribution
 
-Run `python -m build` from the checkout root. The wheel and source archive appear in `dist/`. CI installs the wheel and runs the tests against that installation.
+Run `python -m build` from the checkout root. The wheel and source archive appear in `dist/`. On pull requests and pushes to main, [Buildkite](https://buildkite.com/tara-raj/melitra-client-ci) builds the distributions, installs the wheel, and runs the tests on Python 3.10 and 3.12. GitHub requires the `buildkite/melitra-client-ci` check for merges into main.
 
 For the source map, see [AGENTS.md](../AGENTS.md). For review and submission, see [CONTRIBUTING.md](../CONTRIBUTING.md).
