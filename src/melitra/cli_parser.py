@@ -59,6 +59,8 @@ def build_parser(argv):
     parser.add_argument("--version", action="version", version=f"melitra {VERSION}")
     if argv[:1] == ["--list"]:
         argv[0] = "list"
+    if argv[:1] == ["--submit-feedback"]:
+        argv[0] = "submit-feedback"
     sub = parser.add_subparsers(dest="command")
     session = sub.add_parser(
         "session",
@@ -113,6 +115,11 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     listing = sub.add_parser("list", help="List published templates and installed Multis (alias: --list)")
     register_settings(sub)
     register_integration(sub)
+    feedback = sub.add_parser(
+        "submit-feedback", help="Send feedback or a log to Melitra support (alias: --submit-feedback)",
+        description="Send up to 20,000 characters to Melitra support. Remove secrets before submitting.",
+    )
+    feedback.add_argument("--log", type=Path, metavar="FILE", help="Send the contents of a UTF-8 text file")
     hook = sub.add_parser("hook", help="Handle a coding agent prompt event on stdin")
     hook.add_argument("host", choices=HOSTS)
     sub.add_parser("logout", help="Revoke this Builder sign-in and remove it from this device")

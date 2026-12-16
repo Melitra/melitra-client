@@ -36,6 +36,10 @@ Obtain the Melitra release verifier, trusted public keys and minimum version fro
 
 In a new terminal, run `source ~/.melitra-env/bin/activate` again. If browser sign-in prints a link, open it on the same computer. When you see “You’re signed in,” close the tab with ⌘W on Mac or Ctrl+W on Windows or Linux, then return to the terminal.
 
+## Send feedback or logs
+
+After signing in, run `melitra --submit-feedback` to paste a report. You can also send a saved log with `melitra --submit-feedback --log error.log` or pipe a log excerpt to `melitra --submit-feedback`. Review the text for secrets before sending. Support receives the text you supply and your CLI version. Each report can include up to 20,000 characters.
+
 ## Start with ChiefTechnicalMulti
 
 ChiefTechnicalMulti is a pre-built Multi. Run `melitra login` once, then `melitra templates` to list the pre-built Multis and `melitra templates ChiefTechnicalMulti "What should we test first?"` for an answer. No plugin or access token is needed. Each question uses your own Melitra credits.

@@ -26,7 +26,7 @@ from .share import access, ask, check_id, install
 from .snapshots import sources_command
 from .terminal import banner
 from .ui import choose_setup, confirm, edit
-from .updates import notify_update, update_command
+from .updates import VERSION, notify_update, update_command
 
 
 def build(args):
@@ -201,6 +201,25 @@ def script(args):
     print(json.dumps(result))
 
 
+def submit_feedback(log):
+    limit = 20_000
+    if log is None:
+        if sys.stdin.isatty():
+            status("Paste feedback or logs for Melitra support. Remove secrets first.")
+            status("Press Ctrl+D on a new line to send, or Ctrl+C to cancel.")
+        message = sys.stdin.read(limit + 1)
+    else:
+        with log.open(encoding="utf-8") as stream:
+            message = stream.read(limit + 1)
+    if len(message) > limit or not message.strip():
+        raise ValueError("Send between 1 and 20,000 characters. Trim long logs to the relevant excerpt.")
+    result = api("/v1/issue-reports", {"message": message.strip(), "page": f"/cli/{VERSION}"},
+                 label="Sending feedback to Melitra support", timeout=30)
+    if result.get("status") != "sent":
+        raise RuntimeError("Melitra did not confirm receipt of your feedback.")
+    status("Feedback sent to Melitra support.")
+
+
 def main():
     argv = sys.argv[1:]
     parser, sub = build_parser(argv)
@@ -272,6 +291,8 @@ def main():
     ):
         parser.error("Use --json or --events with scripted build options.")
     try:
+        if args.command == "submit-feedback":
+            return submit_feedback(args.log)
         if args.command == "update":
             return update_command(args)
         if args.command in (None, "session") or (args.command == "ask" and not args.preview_only):
