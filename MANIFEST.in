@@ -1,4 +1,4 @@
-include CLI.md
+include CLI.md CHANGELOG.md
 recursive-include images *.png
 include AGENTS.md
 recursive-include docs *.md

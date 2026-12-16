@@ -9,6 +9,27 @@ templates available to your account. Ask one by name with
 `melitra templates FounderMulti "Which idea should I test first?"`.
 Each answer uses one of your own credits. Local installations also appear in the list.
 
+## Free plan
+
+A Free account gets 15 credits for 30 days from sign-up. Studio and the CLI share the same balance. Free covers the four pre-built Multis: ChiefTechnicalMulti, WebDevMulti, StayHumanMulti and FounderMulti. Run `melitra list`, then `melitra templates ChiefTechnicalMulti "What should we test first?"`. Each answer uses one credit.
+
+`melitra credits` adds a Free line with the end date, the days left and the upgrade link:
+
+    Credits  4 used · 11 left
+    Free plan · 15 credits · ends 27 Dec 2026 (11 days left) · Upgrade: https://melitra.com/app?upgrade=basic
+
+Building a Multi needs a paid plan. On a Free account, every `melitra build` command stops before any upload or charge, exits with code 3 and points to `melitra templates`. To upgrade, open [melitra.com/app?upgrade=basic](https://melitra.com/app?upgrade=basic).
+
+When the Free allowance runs out, requests stop with the server's message and the upgrade link. Waiting does not help, so the CLI does not suggest a retry.
+
+| Situation | Message |
+| --- | --- |
+| All 15 credits used (HTTP 429) | `Free credits exhausted. Upgrade to Basic for $25/month at https://melitra.com/app?upgrade=basic` |
+| 30 days have passed (HTTP 403) | `Your 30-day Free window has ended. Upgrade to Basic at https://melitra.com/app?upgrade=basic` |
+| A Free account asks a Multi other than the four pre-built ones (HTTP 403) | `Building a Multi needs Basic. Free includes the four pre-built Multis only. Upgrade: https://melitra.com/app?upgrade=basic` |
+
+With `--json` or `--events` on `ask`, `list`, `build`, `credits` and `use`, the final error object on stderr carries the same message and an `upgrade_url` field.
+
 ## macOS
 
 Open Terminal. Run `python3 --version` and check for Python 3.10 or later. If needed, install Python from [python.org](https://www.python.org/downloads/macos/). Save the CLI wheel in Downloads.
@@ -242,7 +263,7 @@ Edit `pilot.txt` to try your own decision. Each run uses one of your own credits
 
 ## Build
 
-The first build opens your browser for Melitra sign-in. Choose Melitra compute. Future builds reuse your session and reopen browser sign-in when it expires. Use melitra logout to revoke this Studio sign-in and clear the saved session. If Melitra is unreachable, logout clears this device and reports that server revocation is unconfirmed. Use melitra login to sign in again. Shared use authenticates directly with the creator’s token. Select a workspace by name or create one. Run melitra build again to resume. The CLI saves progress to Studio. To work one step at a time, run the following commands.
+Build needs a paid plan. See [Free plan](#free-plan). The first build opens your browser for Melitra sign-in. Choose Melitra compute. Future builds reuse your session and reopen browser sign-in when it expires. Use melitra logout to revoke this Studio sign-in and clear the saved session. If Melitra is unreachable, logout clears this device and reports that server revocation is unconfirmed. Use melitra login to sign in again. Shared use authenticates directly with the creator’s token. Select a workspace by name or create one. Run melitra build again to resume. The CLI saves progress to Studio. To work one step at a time, run the following commands.
 
     melitra build sources ReleaseReview principles.md examples.txt
     melitra build interview ReleaseReview

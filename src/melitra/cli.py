@@ -6,9 +6,9 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from .automation import run
-from .builder import Build, authorize, workspace
+from .builder import Build, authorize, paid_plan, require_paid_plan, workspace
 from .cli_parser import INSTALL, INTRO, QUICK_START, build_parser
-from .client import api, credits, login, logout, status
+from .client import PlanRequired, api, credits, login, logout, status
 from .context import prepare_context
 from .discovery import forget_multi, installed_multis, select_multi
 from .events import InputRequired
@@ -30,9 +30,14 @@ from .updates import VERSION, notify_update, update_command
 
 
 def build(args):
-    authorize("login")
-    status("✓ Signed in to Melitra Builder")
-    credits()
+    with paid_plan():
+        authorize("login")
+        status("✓ Signed in to Melitra Builder")
+        require_paid_plan(credits())
+        build_steps(args)
+
+
+def build_steps(args):
     if args.step == "list":
         for row in api("/workspaces", label="Loading workspaces"):
             print(row["name"], row["id"])
@@ -89,6 +94,13 @@ def build(args):
         credits()
         if not done or args.step:
             break
+
+
+def free_account():
+    try:
+        return api("/v1/studio/credits", label="Checking plan").get("plan") == "free"
+    except (OSError, RuntimeError, ValueError, AttributeError):
+        return False
 
 
 def welcome():
@@ -196,7 +208,10 @@ def script(args):
         raise SystemExit(130)
     except (InputRequired, OSError, RuntimeError, ValueError, KeyError, BadZipFile) as exc:
         code = 3 if isinstance(exc, InputRequired) else 1
-        send({"event": "error", "code": code, "message": str(exc)})
+        error = {"event": "error", "code": code, "message": str(exc)}
+        if getattr(exc, "upgrade_url", None):
+            error["upgrade_url"] = exc.upgrade_url
+        send(error)
         raise SystemExit(code)
     print(json.dumps(result))
 
@@ -334,6 +349,8 @@ def main():
                     print(f'{entry["name"]} ({entry["id"]})' if entry["name"] != entry["id"] else entry["id"])
             if not entries:
                 status(INSTALL)
+            if any(entry.get("kind") == "template" for entry in entries) and free_account():
+                status('Free plan includes the pre-built Multis above. Ask one with melitra templates NAME "question".')
             return
         if args.command == "ask":
             if prepare_context(args):
@@ -365,8 +382,11 @@ def main():
     except (KeyboardInterrupt, EOFError):
         status("\nStopped.")
         raise SystemExit(130)
+    except PlanRequired as error:
+        status(f"✗ {error}")
+        raise SystemExit(3)
     except (OSError, RuntimeError, ValueError, KeyError, BadZipFile) as error:
         status(f"✗ {error}")
-        if args.command == "build":
+        if args.command == "build" and not getattr(error, "upgrade_url", None):
             status("Check melitra credits before retrying a hosted call.")
         raise SystemExit(1)

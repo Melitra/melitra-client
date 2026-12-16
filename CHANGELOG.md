@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
+
+## 1.1.0
+
+Support for the Free plan.
+
+- `melitra credits` shows a Free line with the 15-credit allowance, the end date, the days left and the upgrade link. The `credits` event and JSON result add `plan`, `expires_at_ms` and `upgrade_url`.
+- When the Free credits run out (HTTP 429) or the 30-day window ends (HTTP 403), the CLI shows the server's Free message with the upgrade link instead of "Request limit reached." Other server text is still replaced by fixed messages. The shown text has control characters removed and is limited to 300 characters.
+- When the server refuses a Free account with "Building a Multi needs Basic." (HTTP 403), for example when it asks a Multi other than the pre-built ones, the CLI shows that message with the upgrade link. On a `melitra build` command it shows the paid-plan message below.
+- `--json` and `--events` errors include `upgrade_url` for Free limits.
+- Every `melitra build` command stops a Free account before any upload or charge, with "Building a Multi needs a paid plan" and a pointer to `melitra templates`. It exits with code 3.
+- `melitra list` notes that the pre-built Multis are what Free includes.
+
+## 1.0.0
+
+First release published to PyPI.

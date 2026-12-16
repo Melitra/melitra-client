@@ -146,6 +146,30 @@ def execute_step(obj, step, *, files, answers, prompt, max_credits, plugin, expo
     return {"scorecard":obj.data["scorecard"],"reward":record.get("scorecard_reward")}
 
 
+def build_step(step, name, **options):
+    if step == "list":
+        return {"workspaces":client.api("/workspaces")}
+    ws = builder.workspace(name,step=="create")
+    result = {"workspace_id": ws["id"], "multi_id": ws.get("multi_id") or "multi_" + ws["id"].removeprefix("ws_"), "name": ws["name"]}
+    if step=="create":
+        return result
+    obj = builder.Build(ws,start=step=="sources")
+    emit("stage",stage=obj.data["stage"],workspace_id=obj.ws)
+    result.update(execute_step(obj,step,**options))
+    result.update(stage=obj.data["stage"],revision=obj.record["revision"])
+    state = {"sources":"awaiting_sources","interview":"awaiting_answers",
+             "preview":"ready_for_vibe"}.get(obj.data["stage"],obj.data["stage"])
+    if state == "scorecard":
+        state = ("scorecard_ready" if obj.data.get("scorecard") else
+                 "ready_to_evaluate" if obj.web.get("cases") else "ready_to_draft")
+    result["state"] = state
+    try:
+        result["credits"] = client.credits()
+    except (OSError,RuntimeError,ValueError,KeyError):
+        emit("balance_unavailable")
+    return result
+
+
 def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
         prompt=None, max_credits=0, plugin=None, export=None, pr=None, commit=None, preview_only=False,
         amp_name=None, multi_name=None, read_stdin=False, board=None, synthesize=None, snapshot=None):
@@ -202,34 +226,18 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
             ]}
         elif command == "use":
             result = recipient(step, name, prompt, plugin, amp_name)
-        elif command in ("build","credits"):
-            if command == "build" and (not step or (step!="list" and not name)):
-                raise InputRequired("Specify a build step and workspace.")
+        elif command == "credits":
             builder.authorize("login")
-            if command == "credits":
-                result = client.credits()
-            elif step == "list":
-                result = {"workspaces":client.api("/workspaces")}
-            else:
-                ws = builder.workspace(name,step=="create")
-                result = {"workspace_id": ws["id"], "multi_id": ws.get("multi_id") or "multi_" + ws["id"].removeprefix("ws_"), "name": ws["name"]}
-                if step!="create":
-                    obj = builder.Build(ws,start=step=="sources")
-                    emit("stage",stage=obj.data["stage"],workspace_id=obj.ws)
-                    result.update(execute_step(obj,step,files=files,answers=answers,prompt=prompt,
-                                               max_credits=max_credits,plugin=plugin,export=export,
-                                               pr=pr,commit=commit,preview_only=preview_only,snapshot=snapshot))
-                    result.update(stage=obj.data["stage"],revision=obj.record["revision"])
-                    state = {"sources":"awaiting_sources","interview":"awaiting_answers",
-                             "preview":"ready_for_vibe"}.get(obj.data["stage"],obj.data["stage"])
-                    if state == "scorecard":
-                        state = ("scorecard_ready" if obj.data.get("scorecard") else
-                                 "ready_to_evaluate" if obj.web.get("cases") else "ready_to_draft")
-                    result["state"] = state
-                    try:
-                        result["credits"] = client.credits()
-                    except (OSError,RuntimeError,ValueError,KeyError):
-                        emit("balance_unavailable")
+            result = client.credits()
+        elif command == "build":
+            if not step or (step!="list" and not name):
+                raise InputRequired("Specify a build step and workspace.")
+            with builder.paid_plan():
+                builder.authorize("login")
+                builder.require_paid_plan()
+                result = build_step(step, name, files=files, answers=answers, prompt=prompt,
+                                    max_credits=max_credits, plugin=plugin, export=export, pr=pr,
+                                    commit=commit, preview_only=preview_only, snapshot=snapshot)
         else:
             raise ValueError("Use ask, list, build, credits or use in script mode.")
     except InputRequired:

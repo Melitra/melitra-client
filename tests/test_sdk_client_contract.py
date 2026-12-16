@@ -165,6 +165,8 @@ def test_vibe_github_preview_and_request(monkeypatch, change, endpoint):
     monkeypatch.setattr(builder, "workspace", lambda *args: {"id": "ws", "name": "Coach"})
     monkeypatch.setattr(builder, "Build", lambda *args, **kw: obj)
     monkeypatch.setattr(client, "credits", lambda: {"remaining": 25})
+    # A paid account: the balance carries no Free plan fields.
+    monkeypatch.setattr(builder, "api", lambda path, **kw: {"used": 0, "limit": 25, "remaining": 25})
     monkeypatch.setattr(github, "credentials", lambda: "private-token")
 
     def fetch(request):

@@ -3,11 +3,12 @@ import json
 import secrets
 import re
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from .response_style import style_prompt
 from .github import resolve
 from . import evidence
-from .client import api, credits, status
+from .client import BUILD_NEEDS_PLAN, FREE_BUILD_REFUSAL, PlanRequired, PublicHTTPError, api, credits, status
 from .ui import confirm, edit, heading, scorecard
 from .share import install
 from .events import emit, scripted, InputRequired
@@ -26,6 +27,34 @@ def authorize(stage):
     if result.get("authorized") is not True or result.get("compute_mode") not in ("own", "melitra"):
         raise RuntimeError("Run melitra login and select a compute mode.")
     return result["compute_mode"]
+
+
+def require_paid_plan(balance=None):
+    """Stop a Free account before any Build upload, prompt or charge."""
+    if balance is None:
+        balance = api("/v1/studio/credits", label="Checking plan")
+    if isinstance(balance, dict) and balance.get("plan") == "free":
+        raise PlanRequired(BUILD_NEEDS_PLAN)
+    return balance
+
+
+@contextmanager
+def paid_plan():
+    """Show the paid-plan message when a Build route refuses a Free account with 403."""
+    try:
+        yield
+    except PublicHTTPError as error:
+        if error.status_code == 403 and error.detail.startswith(FREE_BUILD_REFUSAL):
+            raise PlanRequired(BUILD_NEEDS_PLAN) from None
+        if error.status_code != 403 or error.upgrade_url:
+            raise
+        try:
+            require_paid_plan()
+        except PlanRequired:
+            raise PlanRequired(BUILD_NEEDS_PLAN) from None
+        except Exception:
+            pass
+        raise error
 
 
 def workspace(name, create=False):
