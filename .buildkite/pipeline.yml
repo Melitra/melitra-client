@@ -1,0 +1,20 @@
+agents:
+  queue: "${BUILDKITE_AGENT_META_DATA_QUEUE:-linux-small}"
+
+steps:
+  - label: "Test CLI wheel on Python {{matrix}}"
+    matrix:
+      - "3.10"
+      - "3.12"
+    timeout_in_minutes: 10
+    plugins:
+      - docker#v5.14.0:
+          image: "python:{{matrix}}-bookworm"
+          propagate-uid-gid: false
+          mount-buildkite-agent: false
+    command:
+      - "python -m pip install build pytest"
+      - "python -m build"
+      - "python -m pip install dist/*.whl"
+      - "melitra --version"
+      - "python -m pytest -q"
