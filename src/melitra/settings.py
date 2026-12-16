@@ -23,12 +23,36 @@ class Settings:
     amp_source: str
 
 
+def _main_worktree(checkout: Path, marker: Path) -> Path | None:
+    """Map a linked worktree to the checkout that owns its repository."""
+    try:
+        text = marker.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.startswith("gitdir:"):
+        return None
+    gitdir = Path(text[len("gitdir:"):].strip())
+    if not gitdir.is_absolute():
+        gitdir = checkout / gitdir
+    try:
+        # Only linked worktrees have commondir. Submodules keep their own root.
+        common = (gitdir / "commondir").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    common_dir = (gitdir / common).resolve()
+    if common_dir.name != ".git" or not common_dir.is_dir():
+        return None
+    return common_dir.parent
+
+
 def project_root(cwd: Path) -> Path:
     directory = cwd.resolve()
     for parent in (directory, *directory.parents):
         marker = parent / ".git"
-        if marker.is_dir() or marker.is_file():
+        if marker.is_dir():
             return parent
+        if marker.is_file():
+            return _main_worktree(parent, marker) or parent
     return directory
 
 
