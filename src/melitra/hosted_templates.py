@@ -3,7 +3,7 @@ import json
 import re
 import uuid
 
-from . import client
+from . import chat_links, client
 from .client import api, status
 from .response_style import style_prompt
 from .session import _one_shot
@@ -37,7 +37,8 @@ def command(name, prompt, as_json):
     if len(matches) != 1 or not re.fullmatch(r"skill_[a-f0-9]{32}", matches[0]["id"]):
         raise ValueError("Choose an available template from melitra --list.")
     skill = matches[0]["id"]
-    question = style_prompt(_one_shot(prompt, False))
+    message = _one_shot(prompt, False)
+    question = style_prompt(chat_links.attach(message), message)
     status("This request uses one of your Melitra credits.")
     answer = api(f"/companion-amps/{skill}/invoke", {
         "prompt": question, "request_id": uuid.uuid4().hex, "session_id": uuid.uuid4().hex,

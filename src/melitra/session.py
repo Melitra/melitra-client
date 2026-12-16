@@ -102,6 +102,8 @@ def conversation_prompt(message, history):
 
 
 def run_session(amp, saved=None):
+    from .chat_links import attach
+
     if saved and saved.identifier != amp.identifier:
         raise ValueError("Resume this session with its original Multi.")
     members = [amp]
@@ -156,9 +158,14 @@ def run_session(amp, saved=None):
                 status(f"✗ {error}")
             continue
 
-        user_turn = {"role": "user", "content": message}
+        try:
+            content = attach(message)
+        except (RuntimeError, ValueError, OSError) as error:
+            status(f"✗ {error}")
+            continue
+        user_turn = {"role": "user", "content": content}
         # Shared Amp endpoints accept a single prompt. Match Studio's turn format.
-        prompt = conversation_prompt(message, history)
+        prompt = conversation_prompt(content, history)
         if len(prompt) > MAX_PROMPT_CHARS:
             status(f"Conversation exceeds {MAX_PROMPT_CHARS:,} characters. Shorten your message or use /clear.")
             continue
