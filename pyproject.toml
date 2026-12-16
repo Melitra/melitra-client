@@ -19,7 +19,7 @@ Homepage = "https://melitra.com"
 where = ["src"]
 
 [tool.setuptools.package-data]
-melitra = ["py.typed", "templates/*.py", "templates/*.txt", "templates/*.sh", "templates/*.html"]
+melitra = ["py.typed", "templates/*.py", "templates/*.txt", "templates/*.sh", "templates/*.html", "templates/logo-square.png"]
 
 [project.scripts]
 melitra = "melitra.cli:main"

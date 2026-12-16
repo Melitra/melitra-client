@@ -141,7 +141,7 @@ CALLBACK_PAGES = {
         message="The Melitra CLI has your Builder access. Return to your terminal to continue.",
         terminal_line='<span class="ok">✓</span> Signed in to Melitra Builder',
         terminal_label="Terminal: Signed in to Melitra Builder",
-        foot="You can close this tab."),
+        foot="To close this tab, press ⌘W on Mac or Ctrl+W on Windows or Linux."),
     "declined": dict(
         icon=CROSS, title="Sign-in was cancelled",
         message="The Melitra CLI did not receive access. Nothing was changed.",
@@ -161,8 +161,10 @@ def callback_page(state, nonce):
     from importlib.resources import files
     from string import Template
 
-    template = files("melitra").joinpath("templates").joinpath("callback.html").read_text(encoding="utf-8")
-    return Template(template).substitute(CALLBACK_PAGES[state], state=state, nonce=nonce)
+    assets = files("melitra").joinpath("templates")
+    template = assets.joinpath("callback.html").read_text(encoding="utf-8")
+    logo = base64.b64encode(assets.joinpath("logo-square.png").read_bytes()).decode("ascii")
+    return Template(template).substitute(CALLBACK_PAGES[state], state=state, nonce=nonce, logo=logo)
 
 
 def login():
@@ -198,7 +200,7 @@ def login():
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Security-Policy", f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
+            self.send_header("Content-Security-Policy", f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; "
                                                         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Content-Type-Options", "nosniff")

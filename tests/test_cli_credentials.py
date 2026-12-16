@@ -75,3 +75,10 @@ def test_public_error_omits_remote_text_and_preserves_retry(monkeypatch):
         client.request("/test")
     assert failure.value.status_code == 429 and failure.value.retry_after == "45"
     assert "private" not in str(failure.value) and "45 seconds" in str(failure.value)
+
+
+def test_sign_in_page_shows_close_shortcuts_and_embedded_logo():
+    page = client.callback_page("signed-in", "test-nonce")
+    assert "⌘W" in page and "Ctrl+W" in page
+    assert "window.close()" not in page
+    assert '<img src="data:image/png;base64,' in page
