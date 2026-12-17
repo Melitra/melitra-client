@@ -2,6 +2,17 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.2.0
+
+- Run `melitra` after a fresh install to sign in, choose a pre-built Multi, and ask your first question. After the answer, invite the same Multi into Claude Code or Codex. [#9](https://github.com/Melitra/melitra-client/pull/9)
+- Include a GitHub issue or pull request link in your question to give the Multi context from the linked discussion. [#8](https://github.com/Melitra/melitra-client/pull/8)
+- Project-level Multi selection and participation settings now carry over to linked Git worktrees, including project opt-outs. [#4](https://github.com/Melitra/melitra-client/pull/4)
+- Python SDK callers can recover an accepted job by ID when polling or result retrieval fails, without submitting the work again. [#5](https://github.com/Melitra/melitra-client/pull/5)
+
+### Contributors
+
+Thank you to @ermias19 for preserving project preferences across worktrees, @Huzaifa9559 for improving SDK job recovery, and @tara-raj for GitHub link support, CLI onboarding, and contributions to job recovery.
+
 ## 1.1.0
 
 Support for the Free plan.
