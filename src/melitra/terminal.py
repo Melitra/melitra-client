@@ -43,6 +43,20 @@ def status(message):
     print(paint(message, tone) if tone else message, file=sys.stderr, flush=True)
 
 
+def welcome_banner():
+    art = """███   ███  ██   ██  ██      ████████  ██████
+████ ████  ██   ██  ██         ██       ██
+██ ███ ██  ██   ██  ██         ██       ██
+██  █  ██  ██   ██  ██         ██       ██
+██     ██  ██   ██  ██         ██       ██
+██     ██  ██   ██  ██         ██       ██
+██     ██   █████   ██████     ██     ██████"""
+    if shutil.get_terminal_size().columns < len(art.splitlines()[0]):
+        art = "MULTI"
+    status(paint(art, GOLD))
+    status("")
+
+
 def banner():
     if not enabled():
         return

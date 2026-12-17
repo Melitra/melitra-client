@@ -24,7 +24,7 @@ from .settings import effective_settings, settings_command
 from .multi_names import fill
 from .share import access, ask, check_id, install
 from .snapshots import sources_command
-from .terminal import banner
+from .terminal import banner, welcome_banner
 from .ui import confirm, edit
 from .updates import VERSION, notify_update, update_command
 
@@ -109,6 +109,7 @@ def welcome():
     if interactive:
         if amps:
             return "session"
+        welcome_banner()
         status("Use your Melitra account to browse pre-built Multis. Sign-in opens in your browser if needed.")
         return "templates"
     print(INTRO, flush=True)

@@ -139,7 +139,10 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     monkeypatch.setattr(hosted_templates, "api", catalog)
     monkeypatch.setattr(cli, "login", Mock())
     monkeypatch.setattr(cli, "credits", Mock())
+    monkeypatch.setenv("COLUMNS", "80")
     result = command(*entry, stdin="1\n\n", tty=True)
+    if not entry:
+        assert result.err.index("███   ███") < result.err.index("Sign-in")
     assert "Choose a pre-built Multi" in result.err
     assert "tara" not in (result.out + result.err).casefold()
     login.assert_called_once_with("login")
