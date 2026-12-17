@@ -4,7 +4,9 @@ Use this guide to install the Melitra CLI, consult a Multi in the terminal, or c
 
 ## Use a hosted template
 
-Sign in with `melitra login`, then run `melitra list` (or `melitra --list`) to see the published
+After `python -m pip install melitra`, run `melitra` in your terminal. On a fresh install, browser sign-in leads directly to the numbered catalog. Choose a Multi, then ask your first question. After the answer, select Claude Code or Codex and confirm the hook installation to bring the selected Multi into that host. Browsing is free.
+
+To sign in explicitly, use `melitra login` (or `melitra --login`). To list Multis later, run `melitra list` (or `melitra --list`) to see the published
 templates available to your account. Ask one by name with
 `melitra templates FounderMulti "Which idea should I test first?"`.
 Each answer uses one of your own credits. Local installations also appear in the list.
@@ -71,7 +73,7 @@ With the CLI installed as above, type this at the Claude Code prompt.
 
     ! ~/.melitra-env/bin/melitra templates ChiefTechnicalMulti "What would you cut from this plan?"
 
-The answer prints in the same Claude Code session. Run `melitra login` first if you have not signed in. The Melitra Claude hook works with installed Multis; see [Use Melitra inside Claude Code](#use-melitra-inside-claude-code).
+The answer prints in the same Claude Code session. Run `melitra login` first if you have not signed in. For multiplayer participation after your first answer, run `melitra connect claude --template ChiefTechnicalMulti` or `melitra connect codex --template ChiefTechnicalMulti`. Confirm the installation and trust the hook in Codex. Start or resume the host and use `@Melitra` followed by your question. The selected pre-built Multi receives the invited prompt and contributes advice using one of your credits. To connect a privately installed Multi, see [Use Melitra inside Claude Code](#use-melitra-inside-claude-code).
 
 ## Updates
 

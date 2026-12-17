@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .client import store
 from .host import EVENT, HOSTS
+from .hosted_templates import find_template, published_templates
 from .settings import save_preferences
 from .share import access, install
 from .terminal import status
@@ -26,9 +27,10 @@ def register_integration(sub):
         if command == "connect":
             source = parser.add_mutually_exclusive_group()
             source.add_argument("--plugin", type=Path, metavar="ZIP", help="Install this shared Multi as the global default")
+            source.add_argument("--template", metavar="NAME", help="Invite a pre-built Multi using your own credits")
             source.add_argument("--token", action="store_true", help="Read private access from a hidden prompt or stdin and set the global Multi")
             parser.add_argument("--name", help="Local display name for the new Multi")
-            parser.add_argument("--yes", action="store_true", help="Accept prompt sharing and creator credit charges")
+            parser.add_argument("--yes", action="store_true", help="Accept prompt sharing and the displayed credit charges")
 
 
 def _config_path(host):
@@ -40,16 +42,19 @@ def _config_path(host):
     return directory / filename
 
 
-def _handler(host):
+def _handler(host, template=None):
     # A project can put its own executable or Python package on the search path.
     executable = Path(sys.argv[0])
     if executable.name != "melitra" or not executable.is_absolute():
         executable = Path(sys.executable).with_name("melitra")
     if not executable.is_file() or not os.access(executable, os.X_OK):
         raise ValueError("Run melitra connect using the installed melitra executable.")
+    command = [str(executable), "hook", host]
+    if template:
+        command.extend(["--template", template["id"], template["name"]])
     return {
         "type": "command",
-        "command": shlex.join([str(executable), "hook", host]),
+        "command": shlex.join(command),
         "timeout": 45,
         "statusMessage": _LABEL,
     }
@@ -65,7 +70,8 @@ def _owned(handler, host):
         args = shlex.split(command)
     except ValueError:
         return False
-    return (args[1:] == ["hook", host] and Path(args[0]).is_absolute()
+    return (args[1:3] == ["hook", host] and (len(args) == 3 or (len(args) == 6 and args[3] == "--template"))
+            and Path(args[0]).is_absolute()
             and Path(args[0]).name == "melitra" and shlex.join(args) == command)
 
 
@@ -156,16 +162,21 @@ def integration_command(args):
 
     if args.name is not None and not (args.plugin or args.token):
         raise ValueError("Use --name with --plugin or --token.")
-    handler = _handler(host)
+    template = find_template(published_templates(), args.template) if args.template else None
+    handler = _handler(host, template)
     status(f"Install a user-wide prompt hook in {path}?")
-    status("Across all projects, Melitra checks each prompt locally and participates automatically by default.")
+    if template:
+        status(f"{template['name']} participates when you invite it with @Melitra. Each reply uses 1 of your credits.")
+    else:
+        status("Across all projects, Melitra checks each prompt locally and participates automatically by default.")
     status("The selected hosted Multi receives qualifying prompts, including pasted content, host name and permission mode.")
     if host == "claude":
         status("Claude Code can also submit scheduled tasks, subagent reports and messages from other sessions.")
-    status("The host controls files and tools. The creator pays 1 credit per trial call or 2 per registry call.")
+    if not template:
+        status("The host controls files and tools. The creator pays 1 credit per trial call or 2 per registry call.")
     if args.plugin or args.token:
         status("This installs the shared Multi and selects it globally for all connected hosts.")
-    else:
+    elif not template:
         status("With several Multis, choose one with melitra settings multi NAME. Calls wait for a selection.")
     status("Pause with melitra settings participation off. Project settings take precedence.")
     if not args.yes:
@@ -191,5 +202,7 @@ def integration_command(args):
     status(f"Installed Melitra in {path}." if changed else f"Melitra is already installed in {path}.")
     if host == "codex":
         status("Review and trust the Melitra hook in Codex with /hooks or Settings > Hooks before it can run.")
-    else:
+    elif not template:
         status("Run claude in your project. Melitra joins automatically. Check /hooks in Claude Code for details.")
+    if template:
+        status(f"Start or resume {HOSTS[host]} with the hook enabled. Invite {template['name']} with: @Melitra What should we try first?")

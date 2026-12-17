@@ -1,9 +1,11 @@
 """Discover published revisions and invoke them with the signed-in caller's credits."""
 import json
 import re
+import shlex
+import sys
 import uuid
 
-from . import chat_links, client
+from . import chat_links, client, ui
 from .client import api, status
 from .response_style import style_prompt
 from .session import _one_shot
@@ -33,15 +35,65 @@ def command(name, prompt, as_json):
             if not templates:
                 status("No published templates available.")
         return
+    ask_template(templates, name, prompt, as_json)
+    if not as_json and sys.stdin.isatty() and sys.stdout.isatty():
+        selector = shlex.quote(name)
+        status(f"Invite this Multi into Claude Code: melitra connect claude --template {selector}")
+        status(f"Invite this Multi into Codex: melitra connect codex --template {selector}")
+
+
+def first_run():
+    templates = published_templates()
+    if not templates:
+        status("No published templates available for this account.")
+        return
+    status("Choose a pre-built Multi")
+    choices = {str(i): row for i, row in enumerate(templates, start=1)}
+    for number, row in choices.items():
+        print(f"  {number}. {row['name']}")
+    while True:
+        choice = ui.prompt("Multi number [1], or q to quit: ").strip()
+        if choice.lower() == "q":
+            return
+        selected = choices.get(choice or "1")
+        if selected:
+            break
+        status(f"Choose a number from 1 to {len(templates)}, or q.")
+    question = ui.prompt("Ask a question (1 credit), or press Enter to finish: ").strip()
+    if not question:
+        return
+    ask_template(templates, selected["id"], question, False)
+    print("Bring this Multi into a multiplayer session")
+    print("  1. Claude Code")
+    print("  2. Codex")
+    while True:
+        choice = ui.prompt("Choose a host, or press Enter to finish: ").strip().lower()
+        if not choice:
+            return
+        hosts = {"1": "claude", "claude": "claude", "2": "codex", "codex": "codex"}
+        if choice in hosts:
+            return ["connect", hosts[choice], "--template", selected["id"]]
+        status("Choose 1 for Claude Code or 2 for Codex.")
+
+
+def find_template(templates, name):
     matches = [row for row in templates if name.casefold() == row["name"].casefold() or name == row["id"]]
     if len(matches) != 1 or not re.fullmatch(r"skill_[a-f0-9]{32}", matches[0]["id"]):
         raise ValueError("Choose an available template from melitra --list.")
-    skill = matches[0]["id"]
+    return matches[0]
+
+
+def invoke_template(skill, name, question, *, timeout=450):
+    return api(f"/companion-amps/{skill}/invoke", {
+        "prompt": question, "request_id": uuid.uuid4().hex, "session_id": uuid.uuid4().hex,
+        "published_template_only": True,
+    }, label="Asking " + name, timeout=timeout)
+
+
+def ask_template(templates, name, prompt, as_json):
+    row = find_template(templates, name)
     message = _one_shot(prompt, False)
     question = style_prompt(chat_links.attach(message), message)
     status("This request uses one of your Melitra credits.")
-    answer = api(f"/companion-amps/{skill}/invoke", {
-        "prompt": question, "request_id": uuid.uuid4().hex, "session_id": uuid.uuid4().hex,
-        "published_template_only": True,
-    }, label="Asking " + matches[0]["name"])
+    answer = invoke_template(row["id"], row["name"], question)
     print(json.dumps(answer) if as_json else answer["answer"])

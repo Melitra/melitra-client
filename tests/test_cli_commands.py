@@ -125,7 +125,8 @@ def test_invite_and_remove_with_shared_history(invoke):
     assert "Designer\nTry a smaller change." in result.out
 
 
-def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeypatch, tmp_path):
+@pytest.mark.parametrize("entry", [(), ("--login",)])
+def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeypatch, tmp_path, entry):
     from melitra import hosted_templates
 
     command, request = invoke
@@ -136,15 +137,59 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     catalog = Mock(return_value={"amps": [
         {"id": share.SPONSORED, "name": "ChiefTechnicalMulti", "kind": "template", "published": True, "available": True}]})
     monkeypatch.setattr(hosted_templates, "api", catalog)
-    result = command(stdin="\n", tty=True)
-    assert "Start with a pre-built Multi (browser sign-in, your credits)" in result.err
+    monkeypatch.setattr(cli, "login", Mock())
+    monkeypatch.setattr(cli, "credits", Mock())
+    monkeypatch.setenv("COLUMNS", "80")
+    result = command(*entry, stdin="1\n\n", tty=True)
+    if not entry:
+        assert result.err.index("███   ███") < result.err.index("Sign-in")
+    assert "Choose a pre-built Multi" in result.err
     assert "tara" not in (result.out + result.err).casefold()
     login.assert_called_once_with("login")
     assert "ChiefTechnicalMulti" in result.out
-    assert 'melitra templates NAME "Question"' in result.err
+    assert "multiplayer session" not in result.out
+    assert catalog.call_count == 1
     assert catalog.call_args.args == ("/companion-amps",)
     request.assert_not_called()
     assert not cli.installed_multis()
+
+
+@pytest.mark.parametrize("host_choice,host", [("1", "claude"), ("2", "codex")])
+def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
+    from melitra import hosted_templates
+
+    command, _ = invoke
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli, "authorize", Mock())
+    rows = [{"id": "skill_" + digit * 32, "name": name, "kind": "template",
+             "published": True, "available": True}
+            for digit, name in [("1", "FounderMulti"), ("2", "WebDevMulti")]]
+    api = Mock(side_effect=[{"amps": rows}, {"answer": "Ship it."}])
+    monkeypatch.setattr(hosted_templates, "api", api)
+    connect = Mock()
+    monkeypatch.setattr(cli, "integration_command", connect)
+    result = command(stdin=f"9\n2\nWhat should I ship?\n{host_choice}\n", tty=True)
+    args, = connect.call_args.args
+    assert (args.host, args.template) == (host, rows[1]["id"])
+    assert result.out.index("Ship it.") < result.out.index("multiplayer session")
+    assert api.call_args.args[0] == f"/companion-amps/{rows[1]['id']}/invoke"
+    assert "What should I ship?" in api.call_args.args[1]["prompt"]
+
+
+def test_fresh_list_alias_signs_in_before_listing(invoke, monkeypatch):
+    from melitra import client, hosted_templates
+    from melitra.credentials import save_secret
+
+    command, _ = invoke
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(client, "login", lambda: save_secret(
+        client.ROOT, client.ROOT / "builder-token", "mbc_" + "x" * 43))
+    monkeypatch.setattr(client, "request", Mock(return_value={"authorized": True, "compute_mode": "own"}))
+    monkeypatch.setattr(hosted_templates, "api", Mock(return_value={"amps": [
+        {"id": IDENTIFIER, "name": "WebDevMulti", "kind": "template", "published": True, "available": True}]}))
+    result = command("--list", tty=True)
+    assert "WebDevMulti" in result.out
+    assert "Add a Multi" not in result.err
 
 
 def test_pre_built_multi_has_no_sponsored_command_or_installation(invoke):

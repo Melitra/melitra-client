@@ -21,13 +21,13 @@ Should one thumbs-down change the instructions that every customer gets? In this
 
 ## Quickstart
 
-**1. Install the client.** From the root of this checkout, use Python 3.10 or later. On Windows, run these commands in WSL2.
+**1. Install the client.** Use Python 3.10 or later. On Windows, run these commands in WSL2.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
-melitra --version
+python -m pip install melitra
+melitra
 ```
 
 <details>
@@ -37,16 +37,19 @@ Open **Use a Multi** in Studio and choose **CLI** on the ChiefTechnicalMulti car
 
 </details>
 
-**2. Ask ChiefTechnicalMulti a question.** Run this in the activated terminal and complete browser sign-in. Each question uses one of your own credits.
+**2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then ask your first question. After the answer, choose Claude Code or Codex to invite the same Multi into a multiplayer session.
+
+To ask directly later, use the activated terminal. Each question uses one of your own credits.
 
 ```sh
-melitra login
 melitra templates ChiefTechnicalMulti "I'm designing an agentic AI system for a customer support product. Right now everything is in one big monolith including the orchestrator, model calls, tool use, and evaluation all live in the same service. It works for our 50-user pilot but we're about to scale to 5,000 users. How should I think about breaking this apart?"
 ```
 
 In Claude Code, type `! melitra templates ChiefTechnicalMulti "Question"` to see the answer in the session.
 
-**3. Bring a Multi into Claude Code.** In the project where you want advice, run the commands below. Connect asks permission to install a user-wide hook. Manual participation makes the hook wait for an invitation in this project.
+**3. Invite the pre-built Multi into Claude Code or Codex.** Choose your host after the first answer, or run `melitra connect claude --template ChiefTechnicalMulti` or `melitra connect codex --template ChiefTechnicalMulti` later. Confirm the hook installation. In Codex, trust the hook in `/hooks`. Start or resume the host and type `@Melitra What risks do you see in this plan?` to invite the Multi. Each invited reply uses one of your credits.
+
+**To connect a privately installed Multi instead**, in the project where you want advice, run the commands below. Connect asks permission to install a user-wide hook. Manual participation makes the hook wait for an invitation in this project.
 
 ```sh
 melitra settings participation manual --project

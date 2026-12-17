@@ -30,21 +30,6 @@ def confirm(message):
     return prompt(message + " [y/N] ").strip().lower() in ("y", "yes")
 
 
-def choose_setup():
-    status("  Enter   Start with a pre-built Multi (browser sign-in, your credits)")
-    status(paint("  1", GOLD) + "   Add a Multi")
-    status(paint("  2", GOLD) + "   Build a Multi")
-    while True:
-        value = prompt("  ❯ ").strip().lower()
-        if value in ("", "templates"):
-            return "templates"
-        if value in ("1", "session", "use"):
-            return "use"
-        if value in ("2", "build"):
-            return "build"
-        status("Press Enter for a pre-built Multi or choose 1 or 2.")
-
-
 def edit(label, draft="", optional=False):
     if scripted():
         raise InputRequired(label)
