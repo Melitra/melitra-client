@@ -144,15 +144,15 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     assert "tara" not in (result.out + result.err).casefold()
     login.assert_called_once_with("login")
     assert "ChiefTechnicalMulti" in result.out
-    assert "In an open Claude Code session" in result.err
-    assert 'melitra templates ChiefTechnicalMulti "Your question"' in result.err
+    assert "multiplayer session" not in result.out
     assert catalog.call_count == 1
     assert catalog.call_args.args == ("/companion-amps",)
     request.assert_not_called()
     assert not cli.installed_multis()
 
 
-def test_first_run_asks_selected_multi(invoke, monkeypatch):
+@pytest.mark.parametrize("host_choice,host", [("1", "claude"), ("2", "codex")])
+def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
     from melitra import hosted_templates
 
     command, _ = invoke
@@ -163,8 +163,12 @@ def test_first_run_asks_selected_multi(invoke, monkeypatch):
             for digit, name in [("1", "FounderMulti"), ("2", "WebDevMulti")]]
     api = Mock(side_effect=[{"amps": rows}, {"answer": "Ship it."}])
     monkeypatch.setattr(hosted_templates, "api", api)
-    result = command(stdin="9\n2\nWhat should I ship?\n", tty=True)
-    assert "Ship it." in result.out
+    connect = Mock()
+    monkeypatch.setattr(cli, "integration_command", connect)
+    result = command(stdin=f"9\n2\nWhat should I ship?\n{host_choice}\n", tty=True)
+    args, = connect.call_args.args
+    assert (args.host, args.template) == (host, rows[1]["id"])
+    assert result.out.index("Ship it.") < result.out.index("multiplayer session")
     assert api.call_args.args[0] == f"/companion-amps/{rows[1]['id']}/invoke"
     assert "What should I ship?" in api.call_args.args[1]["prompt"]
 

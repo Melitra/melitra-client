@@ -236,6 +236,14 @@ def submit_feedback(log):
     status("Feedback sent to Melitra support.")
 
 
+def onboard(parser):
+    from .hosted_templates import first_run
+
+    connection = first_run()
+    if connection:
+        integration_command(parser.parse_args(connection))
+
+
 def main():
     argv = sys.argv[1:]
     parser, sub = build_parser(argv)
@@ -321,10 +329,8 @@ def main():
         if args.command == "logout":
             return logout()
         if args.command == "templates":
-            from .hosted_templates import first_run
-
             authorize("login")
-            return first_run()
+            return onboard(parser)
         if args.command == "session":
             return ask_command(args)
         if args.command == "sources":
@@ -382,8 +388,7 @@ def main():
             credits()
             if args.command == "login":
                 if sys.stdin.isatty() and sys.stdout.isatty():
-                    from .hosted_templates import first_run
-                    return first_run()
+                    return onboard(parser)
                 status("Run melitra list to see available Multis.")
     except (KeyboardInterrupt, EOFError):
         status("\nStopped.")

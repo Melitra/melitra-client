@@ -37,7 +37,7 @@ Open **Use a Multi** in Studio and choose **CLI** on the ChiefTechnicalMulti car
 
 </details>
 
-**2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then ask your question or copy the displayed command into an open Claude Code session.
+**2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then ask your first question. After the answer, choose Claude Code or Codex to invite the same Multi into a multiplayer session.
 
 To ask directly later, use the activated terminal. Each question uses one of your own credits.
 
@@ -47,7 +47,9 @@ melitra templates ChiefTechnicalMulti "I'm designing an agentic AI system for a 
 
 In Claude Code, type `! melitra templates ChiefTechnicalMulti "Question"` to see the answer in the session.
 
-**3. Bring a Multi into Claude Code.** In the project where you want advice, run the commands below. Connect asks permission to install a user-wide hook. Manual participation makes the hook wait for an invitation in this project.
+**3. Invite the pre-built Multi into Claude Code or Codex.** Choose your host after the first answer, or run `melitra connect claude --template ChiefTechnicalMulti` or `melitra connect codex --template ChiefTechnicalMulti` later. Confirm the hook installation. In Codex, trust the hook in `/hooks`. Start or resume the host and type `@Melitra What risks do you see in this plan?` to invite the Multi. Each invited reply uses one of your credits.
+
+**To connect a privately installed Multi instead**, in the project where you want advice, run the commands below. Connect asks permission to install a user-wide hook. Manual participation makes the hook wait for an invitation in this project.
 
 ```sh
 melitra settings participation manual --project

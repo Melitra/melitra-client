@@ -125,6 +125,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     feedback.add_argument("--log", type=Path, metavar="FILE", help="Send the contents of a UTF-8 text file")
     hook = sub.add_parser("hook", help="Handle a coding agent prompt event on stdin")
     hook.add_argument("host", choices=HOSTS)
+    hook.add_argument("--template", nargs=2, metavar=("REVISION", "NAME"))
     sub.add_parser("logout", help="Revoke this Builder sign-in and remove it from this device")
     sub.add_parser("login", help="Sign in with your browser (alias: --login)")
     sub.add_parser("credits", help="Check your Builder balance")

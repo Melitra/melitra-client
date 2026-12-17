@@ -132,3 +132,29 @@ def test_invalid_config_leaves_amp_selection_alone(profile, tmp_path, monkeypatc
     with pytest.raises(ValueError):
         profile("connect", "claude", "--token", "--yes")
     assert not share.ROOT.exists()
+
+
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_prebuilt_multiplayer_hook_invites_selected_template(profile, tmp_path, monkeypatch, host):
+    from melitra import host as hooks
+    from melitra.cli_parser import build_parser
+
+    revision = "skill_" + "1" * 32
+    monkeypatch.setattr(integration, "published_templates", lambda: [{"id": revision, "name": "Coach"}])
+    profile("connect", host, "--template", "Coach", "--yes")
+    config = json.loads(integration._config_path(host).read_text())
+    argv = shlex.split(config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])[1:]
+    parsed = build_parser(argv)[0].parse_args(argv)
+    invoke = Mock(return_value={"answer": "Try the smaller change."})
+    monkeypatch.setattr(hooks, "invoke_template", invoke)
+    event = {"cwd": str(tmp_path), "hook_event_name": hooks.EVENT, "turn_id": "1",
+             "prompt": "Review this design"}
+    assert hooks.contribution(host, event, parsed.template) == {}
+    event["prompt"] = "@Melitra Review this design"
+    result = hooks.contribution(host, event, parsed.template)
+    assert "Try the smaller change." in result["hookSpecificOutput"]["additionalContext"]
+    assert invoke.call_args.args[:2] == (revision, "Coach")
+    assert hooks.contribution(host, event, parsed.template) == {}
+    invoke.assert_called_once()
+    profile("disconnect", host)
+    assert hooks.EVENT not in json.loads(integration._config_path(host).read_text())["hooks"]
