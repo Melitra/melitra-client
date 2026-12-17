@@ -154,3 +154,25 @@ def test_missing_github_evidence_fails_explicitly(routes, counts):
     responses[PR] = PULL | counts
     with pytest.raises(ValueError, match="250 commits|incomplete"):
         collect(pr=[URL])
+
+
+def test_template_attaches_linked_issue_and_pr_before_invoke(routes, monkeypatch):
+    from melitra import hosted_templates
+
+    responses, calls = routes
+    responses[PR] = dict(PULL, state="open", changed_files=1)
+    responses[PR + "/files"] = [{"filename": "view.py", "patch": "+new"}]
+    responses[ROOT + "/issues/3"] = {"title": "Requirement", "body": "Keep the draft", "state": "open"}
+    captured = []
+    skill = "skill_" + "a" * 32
+    monkeypatch.setattr(hosted_templates, "published_templates", lambda: [{"name": "ChiefTechnicalMulti", "id": skill}])
+    monkeypatch.setattr(hosted_templates, "api", lambda path, body, **kw: captured.append(body) or {"answer": "Reviewed"})
+    question = f"Does [{URL}]({URL}) address [issue #3](https://github.com/team/app/issues/3)?"
+    hosted_templates.command("ChiefTechnicalMulti", question, False)
+    assert "Keep the draft" in captured[0]["prompt"]
+    assert "view.py\n+new" in captured[0]["prompt"]
+    assert sum(call.url.path == PR + "/files" for call in calls) == 1
+    responses[ROOT + "/issues/3"] = httpx.Response(404)
+    with pytest.raises(ValueError, match="issues/3"):
+        hosted_templates.command("ChiefTechnicalMulti", question, False)
+    assert len(captured) == 1

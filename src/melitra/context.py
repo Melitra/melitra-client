@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import github, session
+from . import chat_links, github, session
 from .events import emit, listener
 from .response_style import MAX_PROMPT_CHARS, style_prompt
 from .terminal import status
@@ -102,6 +102,8 @@ def _prepare(args):
     diff = options.pop("diff", False)
     preview = options.pop("preview_only", False)
     has_source = bool(files) or pr is not None or commit is not None or diff
+    if args.prompt and not (snapshot or pr or commit or getattr(args, "resume", None)):
+        args.prompt = chat_links.attach(args.prompt)
     if snapshot is not None:
         if has_source or args.read_stdin or getattr(args, "resume", None) is not None:
             raise ValueError("Use --snapshot separately from other sources, stdin and resume.")

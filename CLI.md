@@ -338,3 +338,9 @@ if status["state"] == "ready_to_evaluate":
 ```
 
 Callbacks run synchronously. Keep them short and handle logging errors inside the callback. The Python API returns a dictionary and raises exceptions on failure.
+
+In a template question, an interactive session, or a positional `ask` prompt,
+paste GitHub issue and pull request links directly (plain text or Markdown).
+The CLI sends the issue text and available PR patches to the selected Multi.
+Private repositories use your existing GitHub CLI login or GitHub token.
+Use `melitra ask --preview-only "QUESTION"` to inspect the assembled context.

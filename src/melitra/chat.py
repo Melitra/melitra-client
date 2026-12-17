@@ -255,39 +255,70 @@ class _ChatClient:
     def get_job(self, job_id: str) -> dict[str, object]:
         if not re.fullmatch("[a-f0-9]{32}", job_id):
             raise ValueError("Invalid request identifier")
-        response = self._client.get("/v1/jobs/" + job_id)
+        try:
+            response = self._client.get("/v1/jobs/" + job_id)
+        except httpx.HTTPError:
+            raise MelitraError(
+                "Request status is unavailable; do not resubmit accepted work.",
+                retry_after=None,
+            ) from None
         if response.status_code != 200:
             raise MelitraError(
                 "Request status is unavailable; do not resubmit accepted work.",
                 status_code=response.status_code,
+                retry_after=response.headers.get("Retry-After"),
             )
-        result = response.json()
-        if not isinstance(result, dict) or result.get("job_id") != job_id:
-            raise MelitraError("Invalid request status")
+        try:
+            result = response.json()
+        except ValueError:
+            raise MelitraError("Invalid request status; do not resubmit accepted work.") from None
+        if (
+            not isinstance(result, dict)
+            or result.get("job_id") != job_id
+            or not isinstance(result.get("status"), str)
+            or not result["status"]
+        ):
+            raise MelitraError("Invalid request status; do not resubmit accepted work.")
         return result
 
     def _wait_for_job(self, response: httpx.Response) -> dict[str, object]:
-        job = response.json()
+        self.last_job_id = None
+        try:
+            job = response.json()
+        except ValueError:
+            raise MelitraError("Invalid accepted request; do not resubmit accepted work.") from None
         if (
             not isinstance(job, dict)
             or not isinstance(job.get("job_id"), str)
             or not re.fullmatch("[a-f0-9]{32}", job["job_id"])
+            or not isinstance(job.get("status"), str)
+            or not job["status"]
         ):
-            raise MelitraError("Invalid accepted request")
+            raise MelitraError("Invalid accepted request; do not resubmit accepted work.")
         self.last_job_id = job["job_id"]
         deadline = time.monotonic() + 3600
         while time.monotonic() < deadline:
-            if job["status"] == "completed":
+            status = job.get("status")
+            if status == "completed":
                 if not isinstance(job.get("result"), dict):
-                    job = self.get_job(self.last_job_id)
+                    try:
+                        job = self.get_job(self.last_job_id)
+                    except MelitraError as error:
+                        raise MelitraError(
+                            "The completed result is unavailable; do not resubmit accepted work.",
+                            status_code=error.status_code,
+                            retry_after=error.retry_after,
+                        ) from None
                 result = job.get("result")
                 if not isinstance(result, dict):
-                    raise MelitraError("The completed result is unavailable")
+                    raise MelitraError(
+                        "The completed result is unavailable; do not resubmit accepted work."
+                    )
                 return result
-            if job["status"] in ("failed", "cancelled", "expired", "uncertain"):
+            if status in ("failed", "cancelled", "expired", "uncertain"):
                 raise MelitraError(str(job.get("error", "The request did not complete.")))
-            if job["status"] not in ("queued", "waiting", "preparing", "running"):
-                raise MelitraError("Invalid request status")
+            if status not in ("queued", "waiting", "preparing", "running"):
+                raise MelitraError("Invalid request status; do not resubmit accepted work.")
             time.sleep(3)
             job = self.get_job(self.last_job_id)
         raise MelitraError(
