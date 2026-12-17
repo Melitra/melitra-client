@@ -43,7 +43,8 @@ def test_project_opt_out_applies_to_linked_worktrees(repo, tmp_path, monkeypatch
         cli.main()
         return capsys.readouterr().out
 
-    run("settings", "participation", "off", "--project")
+    settings_output = run("settings", "participation", "off", "--project")  # Read before the hook call.
+    assert "Updated project settings." in settings_output
     assert settings.project_root(worktree) == repo
     event = {"hook_event_name": "UserPromptSubmit", "permission_mode": "default",
              "prompt": "Review this migration plan", "session_id": "session", "cwd": str(worktree)}
@@ -51,8 +52,50 @@ def test_project_opt_out_applies_to_linked_worktrees(repo, tmp_path, monkeypatch
     request.assert_not_called()
 
 
-def test_submodules_and_plain_gitfiles_keep_their_own_root(tmp_path):
+@pytest.mark.parametrize("gitfile", [
+    "gitdir: ../.git/modules/vendored\n",  # submodule: gitdir without commondir
+    "gitdir: ../missing/worktrees/vendored\n",  # dangling gitdir
+    "gitdir: ../../../../../../../../etc/passwd\n",  # traversal to a regular file
+    "gitdir: ../other\n",  # commondir that does not name a .git directory
+    "not a gitfile\n",
+    b"gitdir: \xff\xfe\n",
+])
+def test_unusual_gitfiles_keep_their_own_root(tmp_path, gitfile):
     checkout = tmp_path / "vendored"
     checkout.mkdir()
-    (checkout / ".git").write_text("gitdir: ../.git/modules/vendored\n")
+    other = tmp_path / "other"
+    (other / "elsewhere").mkdir(parents=True)
+    (other / "commondir").write_text("elsewhere\n")
+    marker = checkout / ".git"
+    marker.write_bytes(gitfile) if isinstance(gitfile, bytes) else marker.write_text(gitfile)
     assert settings.project_root(checkout) == checkout
+
+
+def test_repository_reached_through_a_symlink(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "alias").symlink_to(real, target_is_directory=True)
+    repo = tmp_path / "alias" / "repo"
+    repo.mkdir()
+    _git("init", "-q", cwd=repo)
+    _git("-c", "user.email=dev@example.com", "-c", "user.name=Dev",
+         "commit", "-q", "--allow-empty", "-m", "init", cwd=repo)
+    _git("worktree", "add", "-q", str(repo / "wt"), cwd=repo)
+    assert settings.project_root(repo / "wt") == settings.project_root(repo) == real / "repo"
+
+
+def test_symlinked_git_directory_falls_back_like_git(tmp_path):
+    # When .git is a symlink (or Windows junction) to a directory with another name,
+    # Git itself reports that directory as the main worktree, so the main checkout
+    # cannot be recovered. The worktree keeps its own settings scope.
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git("init", "-q", cwd=repo)
+    _git("-c", "user.email=dev@example.com", "-c", "user.name=Dev",
+         "commit", "-q", "--allow-empty", "-m", "init", cwd=repo)
+    storage = tmp_path / "storage"
+    (repo / ".git").rename(storage)
+    (repo / ".git").symlink_to(storage, target_is_directory=True)
+    worktree = tmp_path / "wt"
+    _git("worktree", "add", "-q", str(worktree), cwd=repo)
+    assert settings.project_root(worktree) == worktree
