@@ -4,7 +4,9 @@ Use this guide to install the Melitra CLI, consult a Multi in the terminal, or c
 
 ## Use a hosted template
 
-Sign in with `melitra login`, then run `melitra list` (or `melitra --list`) to see the published
+After `python -m pip install melitra`, run `melitra` in your terminal. On a fresh install, browser sign-in leads directly to the numbered catalog. Choose a Multi, then enter a question or copy the displayed command into your open Claude Code session. Browsing and copying the command are free.
+
+To sign in explicitly, use `melitra login` (or `melitra --login`). To list Multis later, run `melitra list` (or `melitra --list`) to see the published
 templates available to your account. Ask one by name with
 `melitra templates FounderMulti "Which idea should I test first?"`.
 Each answer uses one of your own credits. Local installations also appear in the list.

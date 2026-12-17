@@ -1,9 +1,11 @@
 """Discover published revisions and invoke them with the signed-in caller's credits."""
 import json
 import re
+import shlex
+import shutil
 import uuid
 
-from . import client
+from . import client, ui
 from .client import api, status
 from .response_style import style_prompt
 from .session import _one_shot
@@ -33,6 +35,35 @@ def command(name, prompt, as_json):
             if not templates:
                 status("No published templates available.")
         return
+    ask_template(templates, name, prompt, as_json)
+
+
+def first_run():
+    templates = published_templates()
+    if not templates:
+        status("No published templates available for this account.")
+        return
+    status("Choose a pre-built Multi")
+    choices = {str(i): row for i, row in enumerate(templates, start=1)}
+    for number, row in choices.items():
+        print(f"  {number}. {row['name']}")
+    while True:
+        choice = ui.prompt("Multi number [1], or q to quit: ").strip()
+        if choice.lower() == "q":
+            return
+        selected = choices.get(choice or "1")
+        if selected:
+            break
+        status(f"Choose a number from 1 to {len(templates)}, or q.")
+    executable = shlex.quote(shutil.which("melitra") or "melitra")
+    invocation = f'{executable} templates {shlex.quote(selected["name"])} "Your question"'
+    status(f"In an open Claude Code session, type: ! {invocation}")
+    question = ui.prompt("Ask here (1 credit), or press Enter to finish: ").strip()
+    if question:
+        ask_template(templates, selected["id"], question, False)
+
+
+def ask_template(templates, name, prompt, as_json):
     matches = [row for row in templates if name.casefold() == row["name"].casefold() or name == row["id"]]
     if len(matches) != 1 or not re.fullmatch(r"skill_[a-f0-9]{32}", matches[0]["id"]):
         raise ValueError("Choose an available template from melitra --list.")

@@ -20,6 +20,7 @@ INTRO = (
 )
 INSTALL = "Add a Multi with melitra use access --plugin FILE.zip or melitra use access --name NAME."
 _FIRST = [
+    ("melitra login", "Sign in with your Melitra account in the browser"),
     ("melitra list", "See pre-built and installed Multis"),
     (TEMPLATE_COMMAND, "Ask a pre-built Multi with your own credits"),
     ("melitra", "Start an interactive session"),
@@ -57,6 +58,8 @@ def build_parser(argv):
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"melitra {VERSION}")
+    if argv[:1] == ["--login"]:
+        argv[0] = "login"
     if argv[:1] == ["--list"]:
         argv[0] = "list"
     if argv[:1] == ["--submit-feedback"]:
@@ -123,7 +126,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     hook = sub.add_parser("hook", help="Handle a coding agent prompt event on stdin")
     hook.add_argument("host", choices=HOSTS)
     sub.add_parser("logout", help="Revoke this Builder sign-in and remove it from this device")
-    sub.add_parser("login", help="Sign in with your browser")
+    sub.add_parser("login", help="Sign in with your browser (alias: --login)")
     sub.add_parser("credits", help="Check your Builder balance")
     examples = sub.add_parser("examples", help="Show interactive, Python and sample-question examples")
     examples.add_argument("template", nargs="?", choices=["interactive", "script", "pilot"])

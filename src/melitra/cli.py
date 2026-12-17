@@ -25,7 +25,7 @@ from .multi_names import fill
 from .share import access, ask, check_id, install
 from .snapshots import sources_command
 from .terminal import banner
-from .ui import choose_setup, confirm, edit
+from .ui import confirm, edit
 from .updates import VERSION, notify_update, update_command
 
 
@@ -106,8 +106,11 @@ def free_account():
 def welcome():
     amps = installed_multis()
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    if amps and interactive:
-        return "session"
+    if interactive:
+        if amps:
+            return "session"
+        status("Use your Melitra account to browse pre-built Multis. Sign-in opens in your browser if needed.")
+        return "templates"
     print(INTRO, flush=True)
     if amps:
         print("\nInstalled Multis", flush=True)
@@ -125,8 +128,6 @@ def welcome():
         flush=True,
     )
     print("Run melitra help for examples.", flush=True)
-    if interactive:
-        return choose_setup()
 
 
 def ask_command(args):
@@ -320,12 +321,10 @@ def main():
         if args.command == "logout":
             return logout()
         if args.command == "templates":
-            from .hosted_templates import command as templates
+            from .hosted_templates import first_run
 
             authorize("login")
-            templates(None, None, False)
-            status('Ask one with melitra templates NAME "Question". Each request uses your own credits.')
-            return
+            return first_run()
         if args.command == "session":
             return ask_command(args)
         if args.command == "sources":
@@ -341,14 +340,16 @@ def main():
         if args.command in ("connect", "disconnect"):
             return integration_command(args)
         if args.command == "list":
+            if sys.stdin.isatty() and sys.stdout.isatty() and not installed_multis():
+                authorize("login")
             entries = run("list")["multis"]
             for entry in entries:
                 if entry.get("kind") == "template":
                     print(f'{entry["name"]} · hosted template · your credits')
                 else:
                     print(f'{entry["name"]} ({entry["id"]})' if entry["name"] != entry["id"] else entry["id"])
-            if not entries:
-                status(INSTALL)
+            if not any(entry.get("kind") == "template" for entry in entries):
+                status("To see pre-built Multis available to your account, run melitra login, then melitra templates.")
             if any(entry.get("kind") == "template" for entry in entries) and free_account():
                 status('Free plan includes the pre-built Multis above. Ask one with melitra templates NAME "question".')
             return
@@ -377,8 +378,13 @@ def main():
             if args.command == "login":
                 login()
             authorize("login")
-            status("✓ Signed in to Melitra Builder")
+            status("✓ Signed in to Melitra")
             credits()
+            if args.command == "login":
+                if sys.stdin.isatty() and sys.stdout.isatty():
+                    from .hosted_templates import first_run
+                    return first_run()
+                status("Run melitra list to see available Multis.")
     except (KeyboardInterrupt, EOFError):
         status("\nStopped.")
         raise SystemExit(130)

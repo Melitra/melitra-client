@@ -109,7 +109,7 @@ def access(identifier=None, token=None, *, name=None):
     if token is None:
         if scripted() and sys.stdin.isatty():
             raise InputRequired("Pipe a token into melitra use access.")
-        token = getpass.getpass("Access token: ") if sys.stdin.isatty() else sys.stdin.read().strip()
+        token = getpass.getpass("Access token: " if identifier else "Full credential from Install & Share (ID.token): ") if sys.stdin.isatty() else sys.stdin.read().strip()
     if not identifier:
         identifier, _, token = token.partition(".")
     validate(identifier, token)
