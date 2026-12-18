@@ -1,14 +1,15 @@
 """Standalone conversations with opt-in local snapshots."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
-from . import share, ui
-from .discovery import select_multi
+from . import share, ui, session_guests
 from .events import InputRequired
+from .feedback import send_feedback
 from .history import save_session
 from .response_style import MAX_PROMPT_CHARS, style_prompt
-from .terminal import status
+from .terminal import participant_reply, status
 
 
 def _one_shot(prompt, read_stdin):
@@ -32,14 +33,25 @@ def _one_shot(prompt, read_stdin):
 
 
 def _credits(members):
-    cost = sum(share.credit_cost(amp.identifier) for amp in members)
-    return f"{cost} creator credit{'s' if cost != 1 else ''} per question"
+    templates = sum(amp.identifier.startswith("template/") for amp in members)
+    hosted = [amp for amp in members if amp.identifier in session_guests.HOST_NAMES]
+    cost = sum(share.credit_cost(amp.identifier) for amp in members
+               if amp not in hosted and not amp.identifier.startswith("template/"))
+    parts = []
+    if cost:
+        parts.append(f"{cost} creator credit{'s' if cost != 1 else ''} per question")
+    if templates:
+        parts.append(f"{templates} of your Melitra credits per question")
+    if hosted:
+        parts.append("coding assistant usage billed by its provider")
+    return " · ".join(parts) or "no participants"
+
 
 
 def _participants(members):
     names = " + ".join(amp.name for amp in members)
     mode = "Multiplayer session" if len(members) > 1 else "Session"
-    status(f"{names} · {mode} · {_credits(members)}")
+    status(f"{names} · {mode} · {_credits(members)}" if members else "No participants. Use /invite NAME to begin.")
 
 
 def _membership(members, command, name, history):
@@ -57,17 +69,17 @@ def _membership(members, command, name, history):
         if len(matches) != 1:
             raise ValueError("Use a participant ID from /participants.")
         if len(members) == 1:
-            raise ValueError("Use /end to end the session or invite another Multi first.")
+            raise ValueError("Use /end to end the session or invite another participant first.")
         members.remove(matches[0])
         status(f"{matches[0].name} left.")
     else:
-        amp = select_multi(name)
+        amp = session_guests.participant(name)
         if any(member.identifier == amp.identifier for member in members):
             raise ValueError(f"{amp.name} is already in this session.")
         if len(members) >= MAX_MEMBERS:
-            raise ValueError(f"A session supports up to {MAX_MEMBERS} Multis.")
-        if history and not ui.confirm(
-            f"Share prior turns with {amp.name} on the next question? Total {_credits([*members, amp])}."
+            raise ValueError(f"A session supports up to {MAX_MEMBERS} participants.")
+        if (history or amp.identifier in session_guests.HOST_NAMES or amp.identifier.startswith("template/")) and not ui.confirm(
+            f"Share this conversation with {amp.name} on each question? Total {_credits([*members, amp])}."
         ):
             return
         members.append(amp)
@@ -78,6 +90,28 @@ def _membership(members, command, name, history):
 def _ask_participants(members, payload):
     from .multiplayer import ask_members
 
+    guests = [amp for amp in members if amp.identifier in session_guests.HOST_NAMES or amp.identifier.startswith("template/")]
+    if guests:
+        answers = []
+        installed = [amp for amp in members if amp not in guests]
+        if installed:
+            try:
+                answer = _ask_participants(installed, payload)
+                if answer:
+                    answers.append(participant_reply(installed[0].name, answer) if len(installed) == 1 else answer)
+            except (OSError, ValueError, RuntimeError) as error:
+                status(str(error))
+        for guest in sorted(guests, key=lambda amp: amp.identifier in session_guests.HOST_NAMES):
+            question = payload
+            if answers and guest.identifier in session_guests.HOST_NAMES:
+                question += "\nOther participants on this turn:\n" + "\n\n".join(answers)
+            try:
+                answer = participant_reply(guest.name, session_guests.reply(guest, question))
+                answers.append(answer)
+                print(answer)
+            except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                status(f"{guest.name}: {error}")
+        return "\n\n".join(answers)
     if len(members) == 1:
         return share.ask(members[0].identifier, payload, show_cost=False)["response"]
     replies = []
@@ -85,7 +119,7 @@ def _ask_participants(members, payload):
         if "error" in row:
             status(f"{row['name']} · {row['error']}")
         else:
-            replies.append(f"{row['name']}\n{row['response']}")
+            replies.append(participant_reply(row["name"], row["response"]))
     if replies:
         answer = "\n\n".join(replies)
         print(answer)
@@ -106,15 +140,15 @@ def run_session(amp, saved=None):
 
     if saved and saved.identifier != amp.identifier:
         raise ValueError("Resume this session with its original Multi.")
-    members = [amp]
-    status(f"{amp.name} · Session")
-    status("/invite NAME · /participants · /configs · /end")
+    members = [amp] if amp else []
+    status(f"{amp.name} · Session" if amp else "Melitra session · Invite your first participant.")
+    status("/invite NAME · /invite claude · /invite codex · /participants · /configs · /feedback · /end")
     history = saved.turns.copy() if saved else []
     if saved:
         status(f"Resumed {saved.session_id} · {len(history) // 2} prior questions. Use /save to update it.")
     while True:
         try:
-            message = ui.prompt("> ").strip()
+            message = ui.message_prompt("> ").strip()
         except (KeyboardInterrupt, EOFError):
             status("")
             return
@@ -122,8 +156,19 @@ def run_session(amp, saved=None):
             continue
         if message in ("/end", "/exit", "/quit"):
             return
+        if message == "/feedback":
+            status("Report a problem to Melitra support. Include only text you want to share.")
+            try:
+                report = ui.message_prompt("Feedback (Enter sends, empty cancels)> ")
+                if report.strip():
+                    send_feedback(report)
+            except (KeyboardInterrupt, EOFError):
+                status("Feedback cancelled.")
+            except (OSError, RuntimeError, ValueError) as error:
+                status(f"✗ {error}")
+            continue
         parts = message.split(maxsplit=1)
-        if parts[0] in ("/invite", "/remove", "/participants"):
+        if "\n" not in message and parts[0] in ("/invite", "/remove", "/participants"):
             try:
                 _membership(members, parts[0], parts[1] if len(parts) > 1 else "", history)
             except (OSError, RuntimeError, ValueError) as error:
@@ -131,7 +176,7 @@ def run_session(amp, saved=None):
             except (KeyboardInterrupt, EOFError):
                 return
             continue
-        if message.startswith("/") and message not in ("/configs", "/clear", "/save", "/save-as"):
+        if "\n" not in message and message.startswith("/") and message not in ("/configs", "/clear", "/save", "/save-as"):
             status("Unknown session command. Use /configs for help.")
             continue
         if message == "/configs":
@@ -150,6 +195,8 @@ def run_session(amp, saved=None):
 
         if message in ("/save", "/save-as"):
             try:
+                if not members:
+                    raise ValueError("Invite a participant first.")
                 primary = members[0]
                 update = saved if message == "/save" and saved and saved.identifier == primary.identifier else None
                 saved = save_session(primary.identifier, history, update)
@@ -158,6 +205,9 @@ def run_session(amp, saved=None):
                 status(f"✗ {error}")
             continue
 
+        if not members:
+            status("Use /invite NAME, /invite claude, or /invite codex first.")
+            continue
         try:
             content = attach(message)
         except (RuntimeError, ValueError, OSError) as error:

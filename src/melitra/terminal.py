@@ -115,3 +115,8 @@ def working(label):
         print("\r\033[J", end="", file=sys.stderr, flush=True)
     if time.monotonic()-started >= .5:
         status("✓ " + ("Progress saved" if label == "Saving progress" else label))
+
+
+def participant_reply(name, answer):
+    """Speaker block used in standalone and coding-host multiplayer transcripts."""
+    return f"{name}\n{answer}"

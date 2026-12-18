@@ -84,11 +84,16 @@ def decide(prompt: str, participation: str, amp_name: str | None) -> Decision:
     return Decision(False, "No clear request for expert judgment.")
 
 
-def agent_prompt(prompt: str, host: str, mode: str) -> str:
+def agent_prompt(prompt: str, host: str, mode: str, *, multiplayer=False) -> str:
     """Prepare a single advisory turn without implicitly reading project files."""
+    format_request = (
+        "Reply in your own voice and usual Multi format. Lead with a one-line recommendation. "
+        "Then include the labeled sections Why, How, and Next steps. Keep each section concrete and relevant."
+        if multiplayer else "Give one concise, actionable suggestion or flag a concrete risk."
+    )
     instruction = (
-        f"Advise the coding agent in {host} ({mode} mode). Give one concise, actionable "
-        "suggestion or flag a concrete risk. Advice only. Do not run commands, make edits, "
+        f"Advise the coding agent in {host} ({mode} mode). {format_request} "
+        "Advice only. Do not run commands, make edits, "
         "or claim to have inspected the repository. Base your answer only on the message below. "
         "In plan mode, limit feedback to the proposed approach and open questions.\n\n"
     )

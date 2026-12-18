@@ -1,4 +1,4 @@
-.TH MELITRA 1 "December 9, 2026" "Melitra" "User Commands"
+.TH MELITRA 1 "December 18, 2026" "Melitra" "User Commands"
 .SH NAME
 melitra \- bring an expert's judgment into a coding session or terminal chat
 .SH SYNOPSIS
@@ -28,11 +28,28 @@ melitra \- bring an expert's judgment into a coding session or terminal chat
 .B melitra settings
 .RB [ participation " MODE | " multi " NAME | " reset ]
 .RB [ \-\-project ]
+.br
+.B melitra feedback
+.RB [ \-\-log " FILE" ]
 .SH DESCRIPTION
 A Multi is an AI agent shaped by a person's expertise and judgment.
-Run melitra connect claude once, then launch claude in your project.
+On first use, run melitra in a terminal to open the guided session.
 The host controls project access and tools.
 Use melitra help COMMAND for command options.
+.SH FIRST RUN
+Sign in through the browser, then choose one of the available pre-built Multis
+by name and description. Press Tab to fill its suggested question, or paste
+a multiline prompt. Edit the text and press Enter to send it for one credit.
+Enter q at the catalog to quit. Leave the question, host, or team prompt empty
+and press Enter to finish. Ctrl+C interrupts the guide.
+.PP
+After the first answer, choose Claude Code or Codex, then ChiefTechnicalMulti,
+WebDevMulti, or both. Claude Code opens in your current project.
+Type start to accept the suggested task or enter your own. In Codex, edit the
+opening task and press Enter to launch. Review hook trust in /hooks if prompted.
+Each selected Multi reviews once per shared user turn for one credit.
+The coding assistant continues with their replies. In Claude Code, use
+/multi-replies to expand Why and How when the session plugin is available.
 .SH SETUP
 .TP
 .B connect
@@ -51,7 +68,7 @@ Revoke the saved Builder sign-in and remove it from this device. Offline logout 
 Remove the Melitra hooks from the chosen host.
 .TP
 .B list
-Show installed names and IDs.
+List installed Multis and available published templates.
 With multiple Multis, select one with melitra settings multi NAME.
 .TP
 .B settings
@@ -94,12 +111,23 @@ Updates stay local until shared explicitly.
 Use melitra ask \-\-snapshot ID with a question to consult a Multi
 or melitra build sources NAME \-\-snapshot ID to import reviewed evidence.
 .SH MULTIPLAYER SESSION
-Inside melitra session, type /invite NAME to add an installed Multi.
+Inside melitra session, type /invite NAME to add an installed Multi or published template.
+Use /invite claude or /invite codex to add a locally installed coding assistant.
 With two to four participants the label changes to Multiplayer session.
 Confirm sharing prior turns before inviting someone into an existing conversation.
 Each active Multi receives the next question and prior replies.
-Use /participants to see names and total creator credits per question.
+Use /participants to see names and usage costs per question.
 Use /remove NAME to stop sending questions to a Multi or /end to leave.
+.SH REPORT A PROBLEM
+After signing in, run
+.B melitra feedback
+and type or paste the report. Press Ctrl+D on a new line to send or Ctrl+C to cancel.
+Pipe text to the command or pass \-\-log FILE to send a UTF-8 file.
+Support receives up to 20,000 characters of supplied text and the CLI version.
+The earlier submit-feedback and \-\-submit-feedback forms also work.
+.PP
+Inside a Melitra-hosted chat, enter /feedback on its own line. Type or paste
+your report and press Enter to send. An empty report returns to chat.
 .SH UPDATES
 Use melitra update \-\-check or melitra update \-\-install.
 Enable daily interactive notices with melitra update \-\-enable.

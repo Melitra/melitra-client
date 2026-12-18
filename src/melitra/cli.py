@@ -12,8 +12,10 @@ from .client import PlanRequired, api, credits, login, logout, status
 from .context import prepare_context
 from .discovery import forget_multi, installed_multis, select_multi
 from .events import InputRequired
+from .feedback import submit_feedback
 from .history import history_command, load_session
 from .host import hook_command
+from .hosted_templates import first_run, template_label
 from .integration import integration_command
 from .multiplayer import (
     multiplayer_command,
@@ -26,7 +28,7 @@ from .share import access, ask, check_id, install
 from .snapshots import sources_command
 from .terminal import banner, welcome_banner
 from .ui import confirm, edit
-from .updates import VERSION, notify_update, update_command
+from .updates import notify_update, update_command
 
 
 def build(args):
@@ -134,8 +136,11 @@ def welcome():
 def ask_command(args):
     if args.command == "session" and args.resume is not None:
         saved = load_session(args.resume)
-        return run_session(select_multi(saved.identifier), saved)
+        from .session_guests import participant
+        return run_session(participant(saved.identifier), saved)
     selector = args.name if args.name is not None else effective_settings(Path.cwd()).amp
+    if args.command == "session" and not selector and not installed_multis():
+        return run_session(None)
     amp = select_multi(selector, interactive=sys.stdin.isatty() and sys.stdout.isatty())
     if args.command == "session":
         return run_session(amp)
@@ -218,33 +223,6 @@ def script(args):
     print(json.dumps(result))
 
 
-def submit_feedback(log):
-    limit = 20_000
-    if log is None:
-        if sys.stdin.isatty():
-            status("Paste feedback or logs for Melitra support. Remove secrets first.")
-            status("Press Ctrl+D on a new line to send, or Ctrl+C to cancel.")
-        message = sys.stdin.read(limit + 1)
-    else:
-        with log.open(encoding="utf-8") as stream:
-            message = stream.read(limit + 1)
-    if len(message) > limit or not message.strip():
-        raise ValueError("Send between 1 and 20,000 characters. Trim long logs to the relevant excerpt.")
-    result = api("/v1/issue-reports", {"message": message.strip(), "page": f"/cli/{VERSION}"},
-                 label="Sending feedback to Melitra support", timeout=30)
-    if result.get("status") != "sent":
-        raise RuntimeError("Melitra did not confirm receipt of your feedback.")
-    status("Feedback sent to Melitra support.")
-
-
-def onboard(parser):
-    from .hosted_templates import first_run
-
-    connection = first_run()
-    if connection:
-        integration_command(parser.parse_args(connection))
-
-
 def main():
     argv = sys.argv[1:]
     parser, sub = build_parser(argv)
@@ -316,7 +294,7 @@ def main():
     ):
         parser.error("Use --json or --events with scripted build options.")
     try:
-        if args.command == "submit-feedback":
+        if args.command in ("feedback", "submit-feedback"):
             return submit_feedback(args.log)
         if args.command == "update":
             return update_command(args)
@@ -331,7 +309,7 @@ def main():
             return logout()
         if args.command == "templates":
             authorize("login")
-            return onboard(parser)
+            return first_run()
         if args.command == "session":
             return ask_command(args)
         if args.command == "sources":
@@ -352,7 +330,7 @@ def main():
             entries = run("list")["multis"]
             for entry in entries:
                 if entry.get("kind") == "template":
-                    print(f'{entry["name"]} · hosted template · your credits')
+                    print(f'{template_label(entry)} · hosted template · your credits')
                 else:
                     print(f'{entry["name"]} ({entry["id"]})' if entry["name"] != entry["id"] else entry["id"])
             if not any(entry.get("kind") == "template" for entry in entries):
@@ -389,7 +367,7 @@ def main():
             credits()
             if args.command == "login":
                 if sys.stdin.isatty() and sys.stdout.isatty():
-                    return onboard(parser)
+                    return first_run()
                 status("Run melitra list to see available Multis.")
     except (KeyboardInterrupt, EOFError):
         status("\nStopped.")

@@ -6,7 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from melitra import cli, multi_names, share
+from melitra import cli, multi_names, share, ui
 
 IDENTIFIER = "skill_" + "a" * 32
 TOKEN = "amp_trial_" + "x" * 43
@@ -15,6 +15,7 @@ TOKEN = "amp_trial_" + "x" * 43
 @pytest.fixture
 def invoke(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(share, "ROOT", tmp_path)
+    monkeypatch.setattr(ui, "message_prompt", lambda label, suggestion=None: ui.prompt(label))
     request = Mock(return_value={"response": "Try a smaller change."})
     monkeypatch.setattr(share, "request", request)
 
@@ -135,7 +136,8 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     login = Mock()
     monkeypatch.setattr(cli, "authorize", login)
     catalog = Mock(return_value={"amps": [
-        {"id": share.SPONSORED, "name": "ChiefTechnicalMulti", "kind": "template", "published": True, "available": True}]})
+        {"id": share.SPONSORED, "name": "ChiefTechnicalMulti", "kind": "template",
+         "description": "System design coaching.", "published": True, "available": True}]})
     monkeypatch.setattr(hosted_templates, "api", catalog)
     monkeypatch.setattr(cli, "login", Mock())
     monkeypatch.setattr(cli, "credits", Mock())
@@ -146,7 +148,7 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     assert "Choose a pre-built Multi" in result.err
     assert "tara" not in (result.out + result.err).casefold()
     login.assert_called_once_with("login")
-    assert "ChiefTechnicalMulti" in result.out
+    assert "ChiefTechnicalMulti — System design coaching." in result.out
     assert "multiplayer session" not in result.out
     assert catalog.call_count == 1
     assert catalog.call_args.args == ("/companion-amps",)
@@ -167,10 +169,11 @@ def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
     api = Mock(side_effect=[{"amps": rows}, {"answer": "Ship it."}])
     monkeypatch.setattr(hosted_templates, "api", api)
     connect = Mock()
-    monkeypatch.setattr(cli, "integration_command", connect)
-    result = command(stdin=f"9\n2\nWhat should I ship?\n{host_choice}\n", tty=True)
-    args, = connect.call_args.args
-    assert (args.host, args.template) == (host, rows[1]["id"])
+    monkeypatch.setattr("melitra.coding_session.launch", connect)
+    result = command(stdin=f"9\n2\nWhat should I ship?\n{host_choice}\n1\n", tty=True)
+    chosen, team, task = connect.call_args.args
+    assert (chosen, team) == (host, [rows[1]])
+    assert task.endswith("prototype a single page for it.")
     assert result.out.index("Ship it.") < result.out.index("multiplayer session")
     assert api.call_args.args[0] == f"/companion-amps/{rows[1]['id']}/invoke"
     assert "What should I ship?" in api.call_args.args[1]["prompt"]
@@ -217,3 +220,24 @@ def test_pre_built_names_come_from_one_module():
     assert share.SPONSORED == multi_names.SPONSORED_MULTI_ID == "skill_efbd946edeed8ba0ed79c01f4f7a4823"
     assert multi_names.TEMPLATE_NAMES[multi_names.WEB_DEV_MULTI_ID] == "WebDevMulti"
     assert multi_names.TEMPLATE_NAMES[multi_names.STAY_HUMAN_MULTI_ID] == "StayHumanMulti"
+
+
+@pytest.mark.parametrize("keys,expected", [
+    ("\r", ""),
+    ("\t more\r", "A suggested question? more"),
+    ("A sug\t\r", "A suggested question?"),
+    ("My question\t\r", "My question"),
+    ("\x1b[200~Review this:\r\n  first\r\rsecond\n/end\x1b[201~ please\r",
+     "Review this:\n  first\n\nsecond\n/end please"),
+])
+def test_template_question_edits_before_sending(monkeypatch, keys, expected):
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+    from melitra import ui
+
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    with create_pipe_input() as keyboard, create_app_session(input=keyboard, output=DummyOutput()):
+        keyboard.send_text(keys)
+        assert ui.template_question("A suggested question?") == expected

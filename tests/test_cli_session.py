@@ -24,7 +24,7 @@ def test_followups_only_include_successful_turns(monkeypatch, ask, capsys):
     ask.side_effect = [{"response": "First answer"}, RuntimeError("Request failed"),
                        {"response": "Next answer"}, {"response": "Fresh answer"}]
     messages = [" ", "first", "failed", "what next?", "/clear", "fresh", "/exit"]
-    monkeypatch.setattr(session.ui, "prompt", Mock(side_effect=messages))
+    monkeypatch.setattr(session.ui, "message_prompt", Mock(side_effect=messages))
     session.run_session(Amp("amp", "Coach"))
     assert ask.call_count == 4
     prompt = ask.call_args_list[2].args[1]
@@ -39,14 +39,14 @@ def test_followups_only_include_successful_turns(monkeypatch, ask, capsys):
 
 @pytest.mark.parametrize("stop", [EOFError, KeyboardInterrupt, "/quit"])
 def test_end_session_without_sending(monkeypatch, ask, stop):
-    monkeypatch.setattr(session.ui, "prompt", Mock(side_effect=[stop]))
+    monkeypatch.setattr(session.ui, "message_prompt", Mock(side_effect=[stop]))
     session.run_session(Amp("amp", "Coach"))
     ask.assert_not_called()
 
 
 def test_full_session_can_be_cleared(monkeypatch, ask, capsys):
     messages = ["a" * MAX_PROMPT_CHARS, "too much", "/clear", "fresh", "/exit"]
-    monkeypatch.setattr(session.ui, "prompt", Mock(side_effect=messages))
+    monkeypatch.setattr(session.ui, "message_prompt", Mock(side_effect=messages))
     session.run_session(Amp("amp", "Coach"))
     assert ask.call_count == 2
     assert ask.call_args.args == ("amp", style_prompt("fresh"))
@@ -86,3 +86,24 @@ def test_oversized_context_never_truncated_or_sent(monkeypatch, ask):
     with pytest.raises(ValueError, match="12,000"):
         session.run_ask("amp", "review", read_stdin=True)
     ask.assert_not_called()
+
+
+def test_session_paste_with_command_lines_is_one_turn(monkeypatch):
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+
+    ask = Mock(return_value={"response": "Advice"})
+    monkeypatch.setattr(session.share, "ask", ask)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    with create_pipe_input() as keyboard, create_app_session(input=keyboard, output=DummyOutput()):
+        def answer(*args, **kwargs):
+            keyboard.send_text("/end\r")
+            return {"response": "Advice"}
+
+        ask.side_effect = answer
+        keyboard.send_text("\x1b[200~/invite Claude\r\n\r\n  explain this\r/end\x1b[201~ please\r")
+        session.run_session(Amp("amp", "Coach"))
+    ask.assert_called_once_with("amp", style_prompt("/invite Claude\n\n  explain this\n/end please"),
+                                show_cost=False)

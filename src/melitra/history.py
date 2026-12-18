@@ -53,6 +53,11 @@ def _check_session(session_id):
         raise ValueError("No saved sessions. Use /save during melitra session.")
 
 
+def _valid_participant(identifier):
+    return isinstance(identifier, str) and (identifier in ("claude", "codex") or
+        re.fullmatch(r"template/skill_[0-9a-f]{32}", identifier) or share.ID_PATTERN.fullmatch(identifier))
+
+
 def load_session(session_id):
     _check_session(session_id)
     with _database() as connection:
@@ -62,7 +67,7 @@ def load_session(session_id):
     if row is None:
         raise ValueError("Session not found. Run melitra history list.")
     identifier, data, revision = row
-    if not isinstance(identifier, str) or not share.ID_PATTERN.fullmatch(identifier):
+    if not _valid_participant(identifier):
         raise ValueError("Invalid saved Multi ID.")
     if not isinstance(data, str) or not isinstance(revision, int):
         raise ValueError("Invalid saved session.")
@@ -81,7 +86,8 @@ def load_session(session_id):
 
 
 def save_session(identifier, turns, saved=None):
-    share.check_id(identifier)
+    if not _valid_participant(identifier):
+        raise ValueError("Invalid session participant.")
     if not turns:
         raise ValueError("Ask a question before saving.")
     if saved and saved.identifier != identifier:

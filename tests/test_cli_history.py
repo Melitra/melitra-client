@@ -29,7 +29,7 @@ def command(*args):
 
 
 def run_session(monkeypatch, *messages, saved=None):
-    monkeypatch.setattr(session.ui, "prompt", Mock(side_effect=[*messages, "/exit"]))
+    monkeypatch.setattr(session.ui, "message_prompt", Mock(side_effect=[*messages, "/exit"]))
     session.run_session(Amp(AMP, "Coach"), saved)
 
 
@@ -108,7 +108,7 @@ def test_cli_resumes_with_original_amp_only(profile, monkeypatch):
     saved = history.save_session(AMP, TURNS)
     argv = ["melitra", "session", "--resume", saved.session_id]
     monkeypatch.setattr(sys, "argv", argv)
-    monkeypatch.setattr(session.ui, "prompt", Mock(side_effect=["follow up", "/exit"]))
+    monkeypatch.setattr(session.ui, "message_prompt", Mock(side_effect=["follow up", "/exit"]))
     cli.main()
     assert share.ask.call_args.args[0] == AMP
     assert "private prompt" in share.ask.call_args.args[1]

@@ -221,6 +221,8 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
             for row in published_templates(allow_signed_out=True):
                 entry = by_id.setdefault(row["id"], {"id": row["id"], "name": row["name"]})
                 entry.update(name=row["name"], revision_id=row["id"], kind="template", payer="caller")
+                if row.get("description"):
+                    entry["description"] = row["description"]
             result = {"multis": list(by_id.values()), "amps": [
                 {"id": item["id"], "name": item["name"]} for item in by_id.values()
             ]}
