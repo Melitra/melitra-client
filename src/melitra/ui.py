@@ -24,6 +24,39 @@ def prompt(message):
     return input(message)
 
 
+def message_prompt(label, suggestion=None):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return prompt(label)
+
+    from prompt_toolkit import prompt as editable_prompt
+    from prompt_toolkit.key_binding import KeyBindings
+
+    # The editor inserts a terminal's bracketed paste as one buffer edit.
+    # A separate Enter accepts the buffer, including any pasted line breaks.
+    if not suggestion:
+        return editable_prompt(label)
+    keys = KeyBindings()
+
+    @keys.add("tab")
+    def complete(event):
+        buffer = event.current_buffer
+        if buffer.document.is_cursor_at_the_end and suggestion.startswith(buffer.text):
+            buffer.insert_text(suggestion[len(buffer.text):])
+
+    return editable_prompt(label, key_bindings=keys, placeholder=[("class:auto-suggestion", suggestion)])
+
+
+def template_question(suggestion, *, session=False):
+    if not suggestion or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return message_prompt("Opening task, or Enter to finish: " if session else
+                              "Ask a question (1 credit), or press Enter to finish: ")
+    print("Type your task or press Tab to use the suggestion." if session else
+          "Type a question or press Tab to use the suggestion.")
+    print("Enter starts the session. Leave empty to finish." if session else
+          "Enter sends (1 credit). Leave empty to finish.")
+    return message_prompt("❯ ", suggestion)
+
+
 def confirm(message):
     if scripted():
         raise InputRequired(message)

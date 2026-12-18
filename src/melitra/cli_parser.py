@@ -16,19 +16,25 @@ from .updates import VERSION, register_update
 
 INTRO = (
     "A Multi is an AI agent shaped by a person's expertise and judgment. "
-    "Run melitra in a terminal to start a session with an installed Multi."
+    "On first use, run melitra to sign in and choose a pre-built Multi. With a Multi installed, melitra opens a chat."
 )
 INSTALL = "Add a Multi with melitra use access --plugin FILE.zip or melitra use access --name NAME."
 _FIRST = [
+    ("melitra", "Start the guide or chat with an installed Multi"),
     ("melitra login", "Sign in with your Melitra account in the browser"),
     ("melitra list", "See pre-built and installed Multis"),
     (TEMPLATE_COMMAND, "Ask a pre-built Multi with your own credits"),
-    ("melitra", "Start an interactive session"),
+    ("melitra feedback", "Report a problem to Melitra support"),
 ]
 _WIDTH = max(len(command) for command, _ in _FIRST) + 3
 QUICK_START = (
     "First commands\n"
     + "".join(f"  {command:<{_WIDTH}}{text}\n" for command, text in _FIRST)
+    + "\nIn the guide, press Tab to fill the suggested question or paste a multiline prompt. Enter sends.\n"
+    + "After the first reply, choose Claude Code or Codex and invite ChiefTechnicalMulti, WebDevMulti, or both.\n"
+    + "Use q at the catalog or empty Enter at the question, host or team prompt to finish.\n"
+    + "In Claude Code, type start for the suggested task and /multi-replies to expand Why and How.\n"
+    + "In Codex, edit the opening task and press Enter to launch. Each Multi reviews once per shared user turn.\n"
     + f"\nInside Claude Code, type ! {TEMPLATE_COMMAND} to see the answer directly."
 )
 EXAMPLES = f"""Examples
@@ -46,7 +52,7 @@ EXAMPLES = f"""Examples
   melitra session --resume ID
 
 Standalone chat sends your input to the hosted Multi when you ask.
-Each follow-up includes earlier turns in this session. The creator pays per request.
+Each follow-up includes earlier turns in this session. Published template calls use your Melitra credits.
 Use melitra help use for setup or melitra help build to create a Multi."""
 
 
@@ -68,13 +74,14 @@ def build_parser(argv):
     session = sub.add_parser(
         "session",
         help="Start a session. Use /invite for a multiplayer session.",
-        description="Start a session with an installed Multi.",
+        description="Start a Melitra-hosted chat. Paste multiline questions and press Enter to send.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Session commands
-  /invite NAME    Invite another Multi and start a multiplayer session
+  /invite NAME    Invite a Multi, claude, or codex into this chat
   /participants   Show active Multis and total creator credits per question
   /remove NAME    Remove a Multi from this session
   /configs        Show sharing details and settings
+  /feedback       Report a problem to Melitra support and return to chat
   /save           Save locally or update a saved session
   /save-as        Save a new copy
   /clear          Clear the conversation and keep participants
@@ -119,12 +126,15 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     register_settings(sub)
     register_integration(sub)
     feedback = sub.add_parser(
-        "submit-feedback", help="Send feedback or a log to Melitra support (alias: --submit-feedback)",
-        description="Send up to 20,000 characters to Melitra support. Remove secrets before submitting.",
+        "feedback", aliases=["submit-feedback"], help="Report a problem to Melitra support (also --submit-feedback)",
+        description="After signing in, type or paste a report, pipe text, or supply --log FILE. "
+                    "Press Ctrl+D on a new line to send interactive input or Ctrl+C to cancel. "
+                    "Support receives the text you supply (up to 20,000 characters) and your CLI version.",
     )
     feedback.add_argument("--log", type=Path, metavar="FILE", help="Send the contents of a UTF-8 text file")
     hook = sub.add_parser("hook", help="Handle a coding agent prompt event on stdin")
     hook.add_argument("host", choices=HOSTS)
+    hook.add_argument("--session-review", type=Path, help=argparse.SUPPRESS)
     hook.add_argument("--template", nargs=2, metavar=("REVISION", "NAME"))
     sub.add_parser("logout", help="Revoke this Builder sign-in and remove it from this device")
     sub.add_parser("login", help="Sign in with your browser (alias: --login)")

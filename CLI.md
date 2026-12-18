@@ -4,7 +4,7 @@ Use this guide to install the Melitra CLI, consult a Multi in the terminal, or c
 
 ## Use a hosted template
 
-After `python -m pip install melitra`, run `melitra` in your terminal. On a fresh install, browser sign-in leads directly to the numbered catalog. Choose a Multi, then ask your first question. After the answer, select Claude Code or Codex and confirm the hook installation to bring the selected Multi into that host. Browsing is free.
+After `python -m pip install melitra`, run `melitra` in your terminal. On a fresh install, browser sign-in leads directly to the numbered catalog. Choose a Multi, then type a question or press Tab to fill in Studio’s suggested prompt. Edit it before pressing Enter to send, or leave the line empty to finish. After the answer, select Claude Code or Codex and choose ChiefTechnicalMulti, WebDevMulti, or both. Choosing the team opens Claude Code directly in your current folder. Its welcome names the Multis that joined and shows a suggested food-review task. Type `start` to try it or ask your own question. For Codex, Tab fills an editable task and Enter launches the assistant. Before the assistant finishes each shared turn, each selected Multi reviews your message, the assistant’s visible reply, and recent shared conversation. Claude Code shows the recommendation and next steps with Why and How folded. Open the displayed `/multi-replies` command and press the key beside a section to expand or collapse it. Esc returns to chat. When the session plugin is unavailable, the terminal displays the full replies. Their replies go back to the assistant for that turn. Each call costs one credit. Say “keep this local” to skip a turn. In Codex, review the session hooks in `/hooks` if prompted. Browsing is free.
 
 To sign in explicitly, use `melitra login` (or `melitra --login`). To list Multis later, run `melitra list` (or `melitra --list`) to see the published
 templates available to your account. Ask one by name with
@@ -61,7 +61,7 @@ In a new terminal, run `source ~/.melitra-env/bin/activate` again. If browser si
 
 ## Send feedback or logs
 
-After signing in, run `melitra --submit-feedback` to paste a report. You can also send a saved log with `melitra --submit-feedback --log error.log` or pipe a log excerpt to `melitra --submit-feedback`. Review the text for secrets before sending. Support receives the text you supply and your CLI version. Each report can include up to 20,000 characters.
+After signing in, run `melitra feedback` to type or paste a report. Press Ctrl+D on a new line to send or Ctrl+C to cancel. In a Melitra-hosted chat, enter `/feedback`, paste your report, then press Enter to send or leave it empty to return to chat. You can also send a saved log with `melitra --submit-feedback --log error.log` or pipe a log excerpt to `melitra --submit-feedback`. Review the text for secrets before sending. Support receives the text you supply and your CLI version. Each report can include up to 20,000 characters.
 
 ## Start with ChiefTechnicalMulti
 
@@ -154,7 +154,7 @@ git diff --staged | melitra ask --stdin "Review this change"
 
 With one installed Multi, selection is automatic. With several, choose from the terminal picker or pass a name or ID with `--multi`. Use an ID for duplicate names in scripts.
 
-With a Multi installed, running `melitra` in a terminal starts a fresh session. You can also run `melitra session`. Use `melitra ask "Question"` for a single reply. Each follow-up sends the earlier turns in this session to the hosted Multi. History stays in memory until you type `/save`. Use `/clear` to omit previous turns from future requests or `/end` to end the session. If the conversation exceeds 12,000 characters including turn formatting, start fresh or shorten your message.
+With a Multi installed, running `melitra` in a terminal starts a fresh session. You can also run `melitra session`. Use `melitra ask "Question"` for a single reply. In terminals with bracketed paste, you can paste several lines into one question, edit them, then press Enter to send. This also works in the first-run question editor. Each follow-up sends the earlier turns in this session to the hosted Multi. History stays in memory until you type `/save`. Use `/clear` to omit previous turns from future requests or `/end` to end the session. If the conversation exceeds 12,000 characters including turn formatting, start fresh or shorten your message.
 
 A quoted question or piped input gets one answer. Use `--stdin` to include piped context alongside a quoted question. Review diffs before sharing them. Standalone chat runs on request and sends the input you supply. It does not scan your folder, edit files or monitor other chats. Each request costs the creator one credit for trial access or two for registry access.
 
@@ -172,18 +172,20 @@ Use one change and any number of explicit UTF-8 files within the 12,000-characte
 
 Preview prints the assembled prompt without calling a Multi. Remove `--preview-only` to send. The command rereads the sources, so a PR or working tree can change between calls. Use a full commit SHA for a fixed revision.
 
-### Invite another Multi
+### Invite participants to a Melitra session
 
 Start with `melitra session --multi ReleaseReview`. Type these commands at the session prompt.
 
 | Action | Command |
 | --- | --- |
+| Invite a coding assistant | `/invite claude` or `/invite codex` |
+| Invite a published template | `/invite WebDevMulti` |
 | Invite another installed Multi | `/invite ReleaseReview` |
-| See participants and total creator credits per question | `/participants` |
+| See participants and per-question costs | `/participants` |
 | Remove a Multi | `/remove ReleaseReview` |
 | End session | `/end` |
 
-The label changes to **Multiplayer session** when two to four Multis participate. Each receives the next question and prior turns, including other Multis’ replies. If you already have history, confirm sharing before a new Multi joins or use `/clear` to start fresh. Each question runs in parallel and costs one or two creator credits per Multi. Failed requests may still incur charges. Invitations and other session commands run locally.
+You can also start with `melitra session` and invite your first participant. Each participant receives the next question and shared history. Coding assistants join as conversational guests through their locally installed CLIs and receive the other participants’ replies on the current turn. Installed Multis use creator credits, published templates use one of your credits per call, and coding assistants use their provider accounts. Use `/remove NAME` to stop sending new messages to a participant.
 
 ### Save and resume a session
 

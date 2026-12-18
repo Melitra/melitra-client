@@ -22,6 +22,11 @@ def published_templates(*, allow_signed_out=False):
             and row.get("published") and row.get("available")]
 
 
+def template_label(row):
+    description = row.get("description")
+    return f"{row['name']} — {description}" if description else row["name"]
+
+
 def command(name, prompt, as_json):
     if name is not None and prompt is None:
         raise ValueError('Supply a question: melitra templates NAME "Question"')
@@ -31,7 +36,7 @@ def command(name, prompt, as_json):
             print(json.dumps({"templates": [{"name": row["name"], "revision_id": row["id"]} for row in templates]}))
         else:
             for row in templates:
-                print(row["name"])
+                print(template_label(row))
             if not templates:
                 status("No published templates available.")
         return
@@ -50,7 +55,7 @@ def first_run():
     status("Choose a pre-built Multi")
     choices = {str(i): row for i, row in enumerate(templates, start=1)}
     for number, row in choices.items():
-        print(f"  {number}. {row['name']}")
+        print(f"  {number}. {template_label(row)}")
     while True:
         choice = ui.prompt("Multi number [1], or q to quit: ").strip()
         if choice.lower() == "q":
@@ -59,11 +64,11 @@ def first_run():
         if selected:
             break
         status(f"Choose a number from 1 to {len(templates)}, or q.")
-    question = ui.prompt("Ask a question (1 credit), or press Enter to finish: ").strip()
+    question = ui.template_question(selected.get("suggested_prompt")).strip()
     if not question:
         return
     ask_template(templates, selected["id"], question, False)
-    print("Bring this Multi into a multiplayer session")
+    print("Continue with a coding assistant in a multiplayer session")
     print("  1. Claude Code")
     print("  2. Codex")
     while True:
@@ -72,7 +77,8 @@ def first_run():
             return
         hosts = {"1": "claude", "claude": "claude", "2": "codex", "codex": "codex"}
         if choice in hosts:
-            return ["connect", hosts[choice], "--template", selected["id"]]
+            from .coding_session import choose_team
+            return choose_team(hosts[choice], templates)
         status("Choose 1 for Claude Code or 2 for Codex.")
 
 

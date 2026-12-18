@@ -184,6 +184,9 @@ def hook_command(args):
         payload = sys.stdin.buffer.read(1024 * 1024 + 1)
         if len(payload) > 1024 * 1024:
             result = {"systemMessage": "Melitra skipped an oversized host event."}
+        elif getattr(args, "session_review", None):
+            from .coding_session import session_review
+            result = session_review(args.host, json.loads(payload), args.session_review)
         else:
             result = contribution(args.host, json.loads(payload), args.template)
     except (OSError, RuntimeError, ValueError, KeyError, HTTPException, sqlite3.Error):
