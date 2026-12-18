@@ -6,7 +6,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .amplie import flight
+from . import amplie
 from .events import scripted
 
 # Studio design-system tokens, dark theme.
@@ -43,17 +43,28 @@ def status(message):
     print(paint(message, tone) if tone else message, file=sys.stderr, flush=True)
 
 
-def welcome_banner():
-    art = """███   ███  ██   ██  ██      ████████  ██████
-████ ████  ██   ██  ██         ██       ██
-██ ███ ██  ██   ██  ██         ██       ██
-██  █  ██  ██   ██  ██         ██       ██
-██     ██  ██   ██  ██         ██       ██
-██     ██  ██   ██  ██         ██       ██
-██     ██   █████   ██████     ██     ██████"""
-    if shutil.get_terminal_size().columns < len(art.splitlines()[0]):
-        art = "MULTI"
-    status(paint(art, GOLD))
+def session_banner(subtitle):
+    from .updates import VERSION
+
+    title = f"Melitra Multi  v{VERSION}"
+    folder = os.getcwd()
+    if not folder.isprintable():
+        folder = ascii(folder)
+    details = (title, subtitle, folder)
+    width = amplie.WIDTH
+    status("")
+    columns = shutil.get_terminal_size().columns
+    if not sys.stderr.isatty() or columns < width + 3 + max(len(title), len(subtitle)):
+        for line in details:
+            status(line)
+    else:
+        beside = details if len(folder) <= columns - width - 3 else details[:2]
+        offset = (amplie.HEIGHT - len(beside)) // 2
+        for index, bee in enumerate(amplie.session_bee(enabled())):
+            detail = beside[index - offset] if offset <= index < offset + len(beside) else ""
+            status(bee + ("   " + detail if detail else ""))
+        if len(beside) < len(details):
+            status(folder)
     status("")
 
 
@@ -67,7 +78,7 @@ def banner():
 def loading_frame(label, seconds, tick, width, tall):
     rows = []
     if tall:
-        rows = [paint(row, GOLD) for row in flight(tick,width)]
+        rows = amplie.flight(tick, width, enabled())
     timer = f"  {seconds}s" if width >= 24 else ""
     title = label[:width-len(timer)]
     indent = max(0,(width-len(title)-len(timer))//2) if tall else 0
@@ -94,7 +105,7 @@ def working(label):
         while not done.wait(.08):
             cols, lines = shutil.get_terminal_size()
             elapsed = time.monotonic()-started
-            tall = cols >= 25 and lines >= 12 and elapsed >= .4
+            tall = cols >= amplie.WIDTH + 2 and lines >= amplie.HEIGHT + 3 and elapsed >= .4
             rows = loading_frame(label,int(elapsed),tick,max(1,cols-2),tall)
             if previous and previous != len(rows):
                 print("\r\033[J", end="", file=sys.stderr)

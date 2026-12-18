@@ -15,7 +15,7 @@ TOKEN = "amp_trial_" + "x" * 43
 @pytest.fixture
 def invoke(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(share, "ROOT", tmp_path)
-    monkeypatch.setattr(ui, "message_prompt", lambda label, suggestion=None: ui.prompt(label))
+    monkeypatch.setattr(ui, "message_prompt", lambda label, suggestion=None, **kwargs: ui.prompt(label))
     request = Mock(return_value={"response": "Try a smaller change."})
     monkeypatch.setattr(share, "request", request)
 
@@ -142,11 +142,13 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     monkeypatch.setattr(cli, "login", Mock())
     monkeypatch.setattr(cli, "credits", Mock())
     monkeypatch.setenv("COLUMNS", "80")
-    result = command(*entry, stdin="1\n\n", tty=True)
+    result = command(*entry, stdin=("1\n\n" if entry else "\n1\n\n"), tty=True)
+    assert result.err.index("Melitra Multi  v") < result.err.index("Choose a pre-built Multi")
     if not entry:
-        assert result.err.index("███   ███") < result.err.index("Sign-in")
+        assert result.err.index("Melitra Multi  v") < result.err.index("Sign-in")
     assert "Choose a pre-built Multi" in result.err
-    assert "tara" not in (result.out + result.err).casefold()
+    assert str(tmp_path.resolve()) in result.err
+    assert "tara" not in (result.out + result.err.replace(str(tmp_path.resolve()), "")).casefold()
     login.assert_called_once_with("login")
     assert "ChiefTechnicalMulti — System design coaching." in result.out
     assert "multiplayer session" not in result.out
@@ -170,7 +172,13 @@ def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
     monkeypatch.setattr(hosted_templates, "api", api)
     connect = Mock()
     monkeypatch.setattr("melitra.coding_session.launch", connect)
-    result = command(stdin=f"9\n2\nWhat should I ship?\n{host_choice}\n1\n", tty=True)
+    balance = Mock(side_effect=lambda: print("Balance checked"))
+    monkeypatch.setattr(cli, "credits", balance)
+    result = command(stdin=f"\n9\n2\nWhat should I ship?\n{host_choice}\n1\n", tty=True)
+    assert balance.call_count == 2
+    assert "■■■□□  3/5 complete" in result.err
+    assert "› Start multiplayer session with Multis" in result.err
+    assert connect.call_args.kwargs["guided"]
     chosen, team, task = connect.call_args.args
     assert (chosen, team) == (host, [rows[1]])
     assert task.endswith("prototype a single page for it.")
@@ -241,3 +249,52 @@ def test_template_question_edits_before_sending(monkeypatch, keys, expected):
     with create_pipe_input() as keyboard, create_app_session(input=keyboard, output=DummyOutput()):
         keyboard.send_text(keys)
         assert ui.template_question("A suggested question?") == expected
+
+def test_saved_sign_in_opens_menu_and_skips_first_question(invoke, monkeypatch, private_melitra_home):
+    command, _ = invoke
+    private_melitra_home.mkdir()
+    (private_melitra_home / "builder-token").touch(mode=0o600)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    authorize = Mock()
+    monkeypatch.setattr(cli, "authorize", authorize)
+    monkeypatch.setattr(cli, "published_templates", lambda: [{"name": "WebDevMulti"}])
+    launch = Mock()
+    monkeypatch.setattr("melitra.coding_session.launch", launch)
+    result = command(stdin="2\n2\n1\n", tty=True)
+    assert "1  Ask one Multi" in result.out
+    authorize.assert_called_once_with("login")
+    assert launch.call_args.args[0] == "codex"
+
+
+@pytest.mark.parametrize("inputs, authorized", [("/menu\n", False), ("\n/menu\n", True),
+                                                ("\n1\n/menu\n", True)])
+def test_menu_escape_before_paid_request(invoke, monkeypatch, inputs, authorized):
+    command, _ = invoke
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    auth = Mock()
+    monkeypatch.setattr(cli, "authorize", auth)
+    monkeypatch.setattr(cli, "credits", Mock())
+    monkeypatch.setattr("melitra.hosted_templates.published_templates", lambda: [{"name": "WebDevMulti"}])
+    ask = Mock()
+    monkeypatch.setattr("melitra.hosted_templates.ask_template", ask)
+    result = command(stdin=inputs + "q\n", tty=True)
+    assert "1  Ask one Multi" in result.out
+    assert "○ Start multiplayer session with Multis" in result.err
+    assert auth.called == authorized
+    ask.assert_not_called()
+
+
+def test_menu_ask_one_and_open_melitra_session(invoke, monkeypatch):
+    command, _ = invoke
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(cli, "authorize", Mock())
+    monkeypatch.setattr(cli, "credits", Mock())
+    monkeypatch.setattr(cli, "published_templates", lambda: [{"name": "WebDevMulti", "id": IDENTIFIER}])
+    ask = Mock()
+    monkeypatch.setattr("melitra.hosted_templates.ask_template", ask)
+    session = Mock()
+    monkeypatch.setattr(cli, "run_session", session)
+    result = command("menu", stdin="1\n1\nHow should I prototype this?\n3\n", tty=True)
+    assert ask.call_args.args[1:] == (IDENTIFIER, "How should I prototype this?", False)
+    assert "Work in Claude Code or Codex with your Multis" in result.out
+    session.assert_called_once_with(None)

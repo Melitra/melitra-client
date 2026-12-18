@@ -37,6 +37,8 @@ On first use, run melitra in a terminal to open the guided session.
 The host controls project access and tools.
 Use melitra help COMMAND for command options.
 .SH FIRST RUN
+With a saved sign-in, melitra opens the main menu. Run melitra menu directly or type /menu at any guide prompt. Ask one Multi for a single reply. Choose Claude Code or Codex to work in that assistant while Multis advise it. Choose a Melitra session to host the conversation in Melitra and invite Multis or coding assistants with /invite. In the coding team picker, pick one assistant, then enter numbers such as 1,2,4 to select several Multis, or all to select every listed Multi. In a Melitra session, enter /invite ChiefTechnicalMulti, WebDevMulti to invite both together. The menu also offers credits and the guide. The guide lists each step and checks it off as you go. It shows account credits used and left after sign-in and refreshes the balance after your first answer.
+.PP
 Sign in through the browser, then choose one of the available pre-built Multis
 by name and description. Press Tab to fill its suggested question, or paste
 a multiline prompt. Edit the text and press Enter to send it for one credit.
@@ -80,7 +82,12 @@ Use lowercase always, manual or off.
 Project settings override global preferences at the nearest Git root
 or current directory outside Git.
 .SH SESSION
-With a Multi installed, run melitra in a terminal to start a fresh session.
+Use /login to sign in, /get-started for the guide, /ask for a one-off question,
+and /open-assistant to launch Claude Code or Codex with selected Multis.
+The bee banner shows the CLI version, remaining account credits, and working directory.
+While entering a message at the > prompt, the status line shows Melitra Multi,
+the folder name, and the available account balance.
+With a Multi installed, run melitra session in a terminal to start a fresh session.
 The explicit melitra session command also accepts selection and resume options.
 Follow-ups include the earlier turns.
 Use /save to store completed turns locally, /save-as to make a copy,

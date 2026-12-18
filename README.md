@@ -37,6 +37,8 @@ Open **Use a Multi** in Studio and choose **CLI** on the ChiefTechnicalMulti car
 
 </details>
 
+With a saved sign-in, `melitra` opens the main menu. Run `melitra menu` directly or type `/menu` at any guide prompt. Ask one Multi for a single reply. Choose Claude Code or Codex to work in that assistant while Multis advise it. Choose a Melitra session to host the conversation in Melitra and invite Multis or coding assistants with /invite. In the coding team picker, pick one assistant, then enter numbers such as 1,2,4 to select several Multis, or all to select every listed Multi. In a Melitra session, enter /invite ChiefTechnicalMulti, WebDevMulti to invite both together. The menu also offers credits and the guide. The guide lists each step and checks it off as you go. It shows account credits used and left after sign-in and refreshes the balance after your first answer.
+
 **2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then type a question or press Tab to fill in Studio’s suggested prompt. Edit it before pressing Enter to send, or leave the line empty to finish. After the answer, choose Claude Code or Codex to start a multiplayer session in your current folder.
 
 To ask directly later, use the activated terminal. Each question uses one of your own credits.

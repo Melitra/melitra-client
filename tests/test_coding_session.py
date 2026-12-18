@@ -53,13 +53,15 @@ def test_claude_displays_markdown_and_keeps_original_reply(monkeypatch):
 @pytest.mark.parametrize("choice,team,ending", [
     ("1", ["ChiefTechnicalMulti"], "determine the system architecture."),
     ("2", ["WebDevMulti"], "prototype a single page for it."),
+    *((choice, ["ChiefTechnicalMulti", "WebDevMulti"], "determine the system architecture and prototype a single page for it.")
+      for choice in ("1,2", "2 1", "all")),
     ("3", ["ChiefTechnicalMulti", "WebDevMulti"], "determine the system architecture and prototype a single page for it."),
 ])
 def test_food_review_task_matches_selected_team(monkeypatch, choice, team, ending):
     monkeypatch.setattr(coding_session.ui, "prompt", lambda _: choice)
     launch = Mock()
     monkeypatch.setattr(coding_session, "launch", launch)
-    coding_session.choose_team("codex", [{"name": name} for name in ["WebDevMulti", "FounderMulti", "ChiefTechnicalMulti"]])
+    coding_session.choose_team("codex", [{"name": name} for name in ["WebDevMulti", "ChiefTechnicalMulti"]])
     host, selected, task = launch.call_args.args
     assert host == "codex"
     assert [row["name"] for row in selected] == team
@@ -74,7 +76,7 @@ def test_melitra_session_guest_receives_shared_turns_until_removed(monkeypatch, 
 
     inputs = iter([f"/invite {host}", "Build a food app.", "Add offline support.",
                    f"/remove {host}", "Show the queue.", "/end"])
-    monkeypatch.setattr(session.ui, "message_prompt", lambda _: next(inputs))
+    monkeypatch.setattr(session.ui, "message_prompt", lambda _, **kwargs: next(inputs))
     monkeypatch.setattr(session.ui, "confirm", lambda _: True)
     monkeypatch.setattr(session_guests.shutil, "which", lambda name: "/bin/" + name)
     result = Mock(returncode=0, stdout="I suggest a moderation queue.")
@@ -136,3 +138,33 @@ def test_disclosures_keep_full_reply_and_only_fold_detail(tmp_path, monkeypatch)
     assert parts[1]["body"] == "Only public after approval."
     assert "Why: part of the example" in parts[2]["body"]
     assert (tmp_path / "turn-2.md").read_text() == history == "WebDevMulti\n" + body
+
+@pytest.mark.parametrize("confirmed", [True, False])
+def test_invite_team_together(monkeypatch, confirmed):
+    from melitra import session, session_guests
+    from melitra.discovery import InstalledMulti
+
+    monkeypatch.setattr(session_guests, "participant", lambda name: InstalledMulti("template/" + name, name))
+    confirm = Mock(return_value=confirmed)
+    monkeypatch.setattr(session.ui, "confirm", confirm)
+    members = []
+    session._membership(members, "/invite", "ChiefTechnicalMulti, WebDevMulti", [])
+    assert [m.name for m in members] == (["ChiefTechnicalMulti", "WebDevMulti"] if confirmed else [])
+    assert "2 of your Melitra credits per question" in confirm.call_args.args[0]
+
+def test_coding_host_accepts_three_distinct_multis(monkeypatch):
+    names = ["ChiefTechnicalMulti", "WebDevMulti", "FounderMulti", "StayHumanMulti"]
+    monkeypatch.setattr(coding_session.ui, "prompt", lambda _: "1,2,4")
+    launch = Mock()
+    monkeypatch.setattr(coding_session, "launch", launch)
+    coding_session.choose_team("claude", [{"name": name} for name in names])
+    assert [row["name"] for row in launch.call_args.args[1]] == [names[0], names[1], names[3]]
+
+
+def test_two_assistants_cannot_join_together_or_in_separate_invites():
+    from melitra import session
+    from melitra.discovery import InstalledMulti
+
+    for members, names in [([], "claude, codex"), ([InstalledMulti("codex", "Codex")], "Claude Code")]:
+        with pytest.raises(ValueError, match="Choose one coding assistant"):
+            session._membership(members, "/invite", names, [])

@@ -2,6 +2,12 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.3.1
+
+- Returning users with a saved sign-in land on the main menu. The first-run guide shows a checklist, tracks credits, and accepts `/menu` at any prompt.
+- Ask one Multi, invite several into a Melitra-hosted chat, or open Claude Code or Codex with multiple Multis selected by number.
+- Amplie appears in the guide, session banner and loading animation. The Melitra chat prompt shows shortcuts and a status line with the project folder and remaining credits.
+
 ## 1.3.0
 
 - Choose a pre-built Multi by its Studio description, then press Tab to edit its suggested prompt. Multiline pastes stay together until you send.

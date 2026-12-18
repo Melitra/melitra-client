@@ -47,8 +47,18 @@ def command(name, prompt, as_json):
         status(f"Invite this Multi into Codex: melitra connect codex --template {selector}")
 
 
-def first_run():
+def first_run(show_balance):
+    ui.intro_progress(1)
+    show_balance()
     templates = published_templates()
+    if not ask_from_catalog(templates, guided=True):
+        return
+    ui.intro_progress(3)
+    show_balance()
+    return choose_host(templates, guided=True)
+
+
+def ask_from_catalog(templates, *, guided=False):
     if not templates:
         status("No published templates available for this account.")
         return
@@ -57,28 +67,36 @@ def first_run():
     for number, row in choices.items():
         print(f"  {number}. {template_label(row)}")
     while True:
-        choice = ui.prompt("Multi number [1], or q to quit: ").strip()
+        choice = ui.guide_answer(ui.prompt("Multi number [1], or q to quit: "))
         if choice.lower() == "q":
             return
         selected = choices.get(choice or "1")
         if selected:
             break
         status(f"Choose a number from 1 to {len(templates)}, or q.")
-    question = ui.template_question(selected.get("suggested_prompt")).strip()
+    if guided:
+        ui.intro_progress(2)
+    question = ui.guide_answer(ui.template_question(selected.get("suggested_prompt")))
     if not question:
         return
     ask_template(templates, selected["id"], question, False)
-    print("Continue with a coding assistant in a multiplayer session")
+    return True
+
+
+def choose_host(templates, *, guided=False):
+    print("Choose one coding assistant to host your multiplayer session")
     print("  1. Claude Code")
     print("  2. Codex")
     while True:
-        choice = ui.prompt("Choose a host, or press Enter to finish: ").strip().lower()
+        choice = ui.guide_answer(ui.prompt("Choose a host, /menu, or press Enter to finish: ")).lower()
         if not choice:
             return
         hosts = {"1": "claude", "claude": "claude", "2": "codex", "codex": "codex"}
         if choice in hosts:
             from .coding_session import choose_team
-            return choose_team(hosts[choice], templates)
+            if guided:
+                ui.intro_progress(4)
+            return choose_team(hosts[choice], templates, guided=guided)
         status("Choose 1 for Claude Code or 2 for Codex.")
 
 
