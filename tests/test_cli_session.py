@@ -107,3 +107,26 @@ def test_session_paste_with_command_lines_is_one_turn(monkeypatch):
         session.run_session(Amp("amp", "Coach"))
     ask.assert_called_once_with("amp", style_prompt("/invite Claude\n\n  explain this\n/end please"),
                                 show_cost=False)
+
+
+def test_session_shortcuts_dispatch_without_sending_to_participants(monkeypatch, ask):
+    from melitra import cli
+
+    helpers = {}
+    for name in ("ask_one_multi", "open_assistant", "interactive_menu"):
+        helpers[name] = Mock()
+        monkeypatch.setattr(cli, name, helpers[name])
+    login = Mock()
+    monkeypatch.setattr(session.client, "login", login)
+    balance = Mock(side_effect=["Sign in to see credits", *["11 credits left"] * 4])
+    monkeypatch.setattr(session, "session_balance", balance)
+    prompt = Mock(side_effect=["/login", "/ask", "/open-assistant", "/get-started", "/end"])
+    monkeypatch.setattr(session.ui, "message_prompt", prompt)
+    session.run_session(Amp("amp", "Coach"))
+    login.assert_called_once_with()
+    helpers["ask_one_multi"].assert_called_once_with()
+    helpers["open_assistant"].assert_called_once_with()
+    helpers["interactive_menu"].assert_called_once_with(guide=True, in_session=True)
+    assert "/login" in prompt.call_args_list[0].kwargs["right_hint"]
+    assert "/get-started" in prompt.call_args_list[1].kwargs["right_hint"]
+    ask.assert_not_called()

@@ -4,12 +4,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import share, ui, session_guests
+from . import client, share, ui, session_guests
 from .events import InputRequired
 from .feedback import send_feedback
 from .history import save_session
 from .response_style import MAX_PROMPT_CHARS, style_prompt
-from .terminal import participant_reply, status
+from .terminal import participant_reply, session_banner, status
 
 
 def _one_shot(prompt, read_stdin):
@@ -73,17 +73,33 @@ def _membership(members, command, name, history):
         members.remove(matches[0])
         status(f"{matches[0].name} left.")
     else:
-        amp = session_guests.participant(name)
-        if any(member.identifier == amp.identifier for member in members):
-            raise ValueError(f"{amp.name} is already in this session.")
-        if len(members) >= MAX_MEMBERS:
+        names = [name]
+        if "," in name and not any(m.matches(name.casefold()) for m in session_guests.installed_multis()):
+            names = [part.strip() for part in name.split(",")]
+        if not all(names):
+            raise ValueError("Separate participant names with commas.")
+        if len(members) + len(names) > MAX_MEMBERS:
             raise ValueError(f"A session supports up to {MAX_MEMBERS} participants.")
-        if (history or amp.identifier in session_guests.HOST_NAMES or amp.identifier.startswith("template/")) and not ui.confirm(
-            f"Share this conversation with {amp.name} on each question? Total {_credits([*members, amp])}."
+        host_names = {"claude", "claude code", "codex"}
+        if sum(m.identifier in session_guests.HOST_NAMES for m in members) + sum(
+            part.casefold() in host_names for part in names
+        ) > 1:
+            raise ValueError("Choose one coding assistant per session: Claude Code or Codex.")
+        additions = [session_guests.participant(part) for part in names]
+        identifiers = {amp.identifier for amp in members}
+        for amp in additions:
+            if amp.identifier in identifiers:
+                raise ValueError(f"{amp.name} is already in this session or invitation.")
+            identifiers.add(amp.identifier)
+        joined = " + ".join(amp.name for amp in additions)
+        needs_confirmation = history or len(additions) > 1 or any(
+            amp.identifier in session_guests.HOST_NAMES or amp.identifier.startswith("template/") for amp in additions)
+        if needs_confirmation and not ui.confirm(
+            f"Share this conversation with {joined} on each question? Total {_credits(members + additions)}."
         ):
             return
-        members.append(amp)
-        status(f"✓ {amp.name} joined.")
+        members.extend(additions)
+        status(f"✓ {joined} joined.")
     _participants(members)
 
 
@@ -135,20 +151,38 @@ def conversation_prompt(message, history):
     )
 
 
+def session_balance():
+    try:
+        remaining = client.api("/v1/studio/credits", label="Checking credits", timeout=3)["remaining"]
+        return f"{remaining} credit{'s' if remaining != 1 else ''} left"
+    except client.SessionExpired:
+        return "Sign in to see credits"
+    except (OSError, RuntimeError, KeyError, ValueError, TypeError):
+        return "Credit balance unavailable"
+
+
 def run_session(amp, saved=None):
+    from . import cli
     from .chat_links import attach
 
     if saved and saved.identifier != amp.identifier:
         raise ValueError("Resume this session with its original Multi.")
     members = [amp] if amp else []
-    status(f"{amp.name} · Session" if amp else "Melitra session · Invite your first participant.")
-    status("/invite NAME · /invite claude · /invite codex · /participants · /configs · /feedback · /end")
+    balance = session_balance()
+    folder = Path.cwd().name or "/"
+    folder = folder if folder.isprintable() else ascii(folder)
+    session_banner(balance)
+    if amp:
+        status(f"{amp.name} · Session")
     history = saved.turns.copy() if saved else []
     if saved:
         status(f"Resumed {saved.session_id} · {len(history) // 2} prior questions. Use /save to update it.")
     while True:
         try:
-            message = ui.message_prompt("> ").strip()
+            footer = f"Melitra Multi · {folder} · {balance}"
+            first_hint = "/login" if balance == "Sign in to see credits" else "/get-started"
+            hints = first_hint + "  ·  /ask  ·  /invite  ·  /open-assistant"
+            message = ui.message_prompt("> ", right_hint=hints, footer=footer).strip()
         except (KeyboardInterrupt, EOFError):
             status("")
             return
@@ -156,10 +190,28 @@ def run_session(amp, saved=None):
             continue
         if message in ("/end", "/exit", "/quit"):
             return
+        if message in ("/login", "/get-started", "/ask", "/open-assistant"):
+            try:
+                if message == "/login":
+                    client.login()
+                elif message == "/get-started":
+                    cli.interactive_menu(guide=True, in_session=True)
+                elif message == "/ask":
+                    cli.ask_one_multi()
+                else:
+                    cli.open_assistant()
+            except ui.OpenMenu:
+                cli.interactive_menu(in_session=True)
+            except (OSError, RuntimeError, ValueError) as error:
+                status(f"✗ {error}")
+            except (KeyboardInterrupt, EOFError):
+                status("Returning to chat.")
+            balance = session_balance()
+            continue
         if message == "/feedback":
             status("Report a problem to Melitra support. Include only text you want to share.")
             try:
-                report = ui.message_prompt("Feedback (Enter sends, empty cancels)> ")
+                report = ui.message_prompt("Feedback (Enter sends, empty cancels)> ", footer=footer)
                 if report.strip():
                     send_feedback(report)
             except (KeyboardInterrupt, EOFError):
@@ -170,7 +222,12 @@ def run_session(amp, saved=None):
         parts = message.split(maxsplit=1)
         if "\n" not in message and parts[0] in ("/invite", "/remove", "/participants"):
             try:
-                _membership(members, parts[0], parts[1] if len(parts) > 1 else "", history)
+                name = parts[1] if len(parts) > 1 else ""
+                if message == "/invite":
+                    name = ui.message_prompt("Invite Multis by name, claude, or codex (Enter cancels)> ").strip()
+                    if not name:
+                        continue
+                _membership(members, parts[0], name, history)
             except (OSError, RuntimeError, ValueError) as error:
                 status(f"✗ {error}")
             except (KeyboardInterrupt, EOFError):
@@ -183,6 +240,7 @@ def run_session(amp, saved=None):
             status("  ▾ Configs · Standalone · On request")
             status(f"    Folder {str(Path.cwd())!r} · No automatic file access")
             status(f"    Each active Multi receives your message and prior turns. Total {_credits(members)}.")
+            status("    /login · /get-started · /ask · /open-assistant")
             status("    /invite NAME · /remove NAME · /participants")
             status("    /save saves locally · /clear starts fresh · /end  End session")
             status("    Run melitra configs in your shell for coding agent settings.")
@@ -224,6 +282,9 @@ def run_session(amp, saved=None):
         except (OSError, RuntimeError, ValueError) as error:
             status(f"✗ {error}")
             continue
+        finally:
+            if any(member.identifier.startswith("template/") for member in members):
+                balance = session_balance()
         if answer:
             history.extend([user_turn, {"role": "assistant", "content": answer}])
 

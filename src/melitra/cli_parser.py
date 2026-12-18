@@ -16,11 +16,12 @@ from .updates import VERSION, register_update
 
 INTRO = (
     "A Multi is an AI agent shaped by a person's expertise and judgment. "
-    "On first use, run melitra to sign in and choose a pre-built Multi. With a Multi installed, melitra opens a chat."
+    "On first use, run melitra to sign in and choose a pre-built Multi. With a saved sign-in, melitra opens the main menu."
 )
 INSTALL = "Add a Multi with melitra use access --plugin FILE.zip or melitra use access --name NAME."
 _FIRST = [
-    ("melitra", "Start the guide or chat with an installed Multi"),
+    ("melitra", "Open the guide, main menu, or installed Multi chat"),
+    ("melitra menu", "Ask one Multi, choose a session host, check credits, or revisit the guide"),
     ("melitra login", "Sign in with your Melitra account in the browser"),
     ("melitra list", "See pre-built and installed Multis"),
     (TEMPLATE_COMMAND, "Ask a pre-built Multi with your own credits"),
@@ -32,7 +33,7 @@ QUICK_START = (
     + "".join(f"  {command:<{_WIDTH}}{text}\n" for command, text in _FIRST)
     + "\nIn the guide, press Tab to fill the suggested question or paste a multiline prompt. Enter sends.\n"
     + "After the first reply, choose Claude Code or Codex and invite ChiefTechnicalMulti, WebDevMulti, or both.\n"
-    + "Use q at the catalog or empty Enter at the question, host or team prompt to finish.\n"
+    + "Type /menu at any guide prompt to open the main menu. Use q at the catalog or empty Enter at the question, host or team prompt to finish.\n"
     + "In Claude Code, type start for the suggested task and /multi-replies to expand Why and How.\n"
     + "In Codex, edit the opening task and press Enter to launch. Each Multi reviews once per shared user turn.\n"
     + f"\nInside Claude Code, type ! {TEMPLATE_COMMAND} to see the answer directly."
@@ -77,7 +78,11 @@ def build_parser(argv):
         description="Start a Melitra-hosted chat. Paste multiline questions and press Enter to send.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Session commands
-  /invite NAME    Invite a Multi, claude, or codex into this chat
+  /login          Sign in through your browser
+  /get-started    Open the guided walkthrough
+  /ask            Ask one Multi a separate question
+  /open-assistant Open Claude Code or Codex with selected Multis
+  /invite NAME[, NAME...]    Invite Multis, claude, or codex together
   /participants   Show active Multis and total creator credits per question
   /remove NAME    Remove a Multi from this session
   /configs        Show sharing details and settings
@@ -118,6 +123,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     register_sources(sub)
     register_update(sub)
     register_history(sub)
+    sub.add_parser("menu", help="Ask one Multi, choose a session host, check credits, or revisit the guide")
     templates = sub.add_parser("templates", help="List hosted templates (melitra --list) or ask one using your credits")
     templates.add_argument("name", nargs="?", help="Published template name")
     templates.add_argument("prompt", nargs="?", help="Question, or - to read standard input")

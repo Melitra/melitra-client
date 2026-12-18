@@ -23,36 +23,44 @@ _TASK = ("I am building a food review web app. I want to design it so users can 
          "and I will be able to moderate and upload the reviews quickly. Help me ")
 
 
-def choose_team(host, catalog):
-    by_name = {row["name"]: row for row in catalog}
-    options = [by_name[name] for name in (SPONSORED_MULTI_NAME, WEB_DEV_MULTI_NAME) if name in by_name]
+def choose_team(host, catalog, *, guided=False):
+    featured = (SPONSORED_MULTI_NAME, WEB_DEV_MULTI_NAME)
+    options = sorted(catalog, key=lambda row: featured.index(row["name"]) if row["name"] in featured else len(featured))
     if not options:
         status("No coding Multis are available for this account.")
         return
     print(f"Which Multis should join {HOSTS[host]}?")
-    teams = [[row] for row in options]
-    if len(options) == 2:
-        teams.append(options)
-    choices = {str(number): team for number, team in enumerate(teams, 1)}
+    choices = {str(number): row for number, row in enumerate(options, 1)}
     if host == "claude":
         print("Choosing a team opens Claude Code. Each selected Multi can review your message, Claude’s reply, "
               "and recent chat for one credit per shared turn.")
-    for number, team in choices.items():
-        print(f"  {number}. " + " + ".join(row["name"] for row in team))
+    for number, row in choices.items():
+        print(f"  {number}. {row['name']}")
+    if len(options) == 2:
+        print("  3. Both Multis")
+    if len(options) > 1:
+        print("Select one or more numbers, such as 1,2. Enter all to invite every listed Multi.")
     while True:
-        choice = ui.prompt("Choose a team, or press Enter to finish: ").strip()
+        choice = ui.guide_answer(ui.prompt("Select Multis, /menu, or press Enter to finish: "))
         if not choice:
             return
-        if choice in choices:
+        if choice.lower() == "all" or (len(options) == 2 and choice.lower() in ("both", "3")):
+            team = options
             break
-        status(f"Choose a number from 1 to {len(teams)}.")
-    team = choices[choice]
+        numbers = set(re.split(r"[,\s]+", choice))
+        if numbers <= choices.keys():
+            team = [row for number, row in choices.items() if number in numbers]
+            break
+        status("Enter the listed numbers separated by commas, or all.")
+    status("Selected: " + " + ".join(row["name"] for row in team))
     actions = []
     if any(row["name"] == SPONSORED_MULTI_NAME for row in team):
         actions.append("determine the system architecture")
     if any(row["name"] == WEB_DEV_MULTI_NAME for row in team):
         actions.append("prototype a single page for it")
-    return launch(host, team, _TASK + " and ".join(actions) + ".")
+    if any(row["name"] not in featured for row in team):
+        actions.append("plan how to test the review and moderation workflow with local users")
+    return launch(host, team, _TASK + " and ".join(actions) + ".", guided=guided)
 
 
 def _replies_plugin(directory):
@@ -68,7 +76,7 @@ def _replies_plugin(directory):
     return plugin
 
 
-def launch(host, team, suggestion):
+def launch(host, team, suggestion, *, guided=False):
     binary = shutil.which(host)
     if not binary:
         status(f"Install {HOSTS[host]} to launch a coding session.")
@@ -81,7 +89,7 @@ def launch(host, team, suggestion):
         print(f"Start {HOSTS[host]} in {Path.cwd()}. Your selected Multis will receive each shared message, "
               f"the assistant’s reply, and recent conversation. Up to {len(team)} of your credits per turn.")
         print("If Codex requests hook trust, review the Melitra hook in /hooks to enable feedback.")
-        task = ui.template_question(suggestion, session=True).strip()
+        task = ui.guide_answer(ui.template_question(suggestion, session=True))
         if not task:
             return
         if not decide("@Melitra " + task, "manual", None).contribute:
@@ -108,6 +116,8 @@ def launch(host, team, suggestion):
             args = []
             for event in events:
                 args.extend(["-c", f"hooks.{event}=[{{hooks=[{{{fields}}}]}}]"])
+        if guided:
+            ui.intro_progress(5)
         result = subprocess.run([binary, *args, *task_args], check=False,
                                 env={**os.environ, "MELITRA_SESSION_REVIEW": str(state)})
         if host == "codex" and not state.with_suffix(".sqlite").exists():

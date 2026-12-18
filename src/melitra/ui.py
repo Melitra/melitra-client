@@ -10,6 +10,36 @@ from .terminal import GOLD, MINT, MUTED, PURPLE, enabled, meter, paint, status
 STEPS = ("Add sources", "Interview", "Vibe check", "Evals", "View scorecard", "Install & Share")
 
 
+INTRO_STEPS = ("Sign in to Melitra", "Choose a pre-built Multi", "Ask your first question",
+               "Choose a coding assistant", "Start multiplayer session with Multis")
+
+
+def intro_progress(completed):
+    total = len(INTRO_STEPS)
+    bar = paint("■" * completed, MINT) + paint("□" * (total - completed), MUTED)
+    status(f"\nGetting started  {bar}  {completed}/{total} complete")
+    for index, step in enumerate(INTRO_STEPS):
+        if index < completed:
+            line = paint("✓", MINT) + " " + step
+        elif index == completed:
+            line = paint("› " + step, GOLD)
+        else:
+            line = paint("○ " + step, MUTED)
+        status("  " + line)
+    status("Type /menu at any guide prompt to open the main menu.")
+
+
+class OpenMenu(Exception):
+    """Leave the guide at the current prompt."""
+
+
+def guide_answer(answer):
+    answer = answer.strip()
+    if answer.casefold() == "/menu":
+        raise OpenMenu
+    return answer
+
+
 def heading(index):
     progress = " ".join(paint("●", MINT) if n < index else paint("◆", GOLD) if n == index
                         else paint("○", MUTED) for n in range(1,7))
@@ -24,7 +54,7 @@ def prompt(message):
     return input(message)
 
 
-def message_prompt(label, suggestion=None):
+def message_prompt(label, suggestion=None, *, right_hint=None, footer=None):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         return prompt(label)
 
@@ -33,6 +63,16 @@ def message_prompt(label, suggestion=None):
 
     # The editor inserts a terminal's bracketed paste as one buffer edit.
     # A separate Enter accepts the buffer, including any pasted line breaks.
+    if right_hint or footer:
+        from prompt_toolkit.application.current import get_app
+
+        def hint():
+            if not right_hint or get_app().current_buffer.text:
+                return []
+            style = "fg:#ffe7a2" if enabled() else ""
+            return [(style, right_hint)]
+
+        return editable_prompt(label, rprompt=hint, bottom_toolbar=footer)
     if not suggestion:
         return editable_prompt(label)
     keys = KeyBindings()

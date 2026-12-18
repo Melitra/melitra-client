@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from zipfile import BadZipFile
 
+from . import client, ui
 from .automation import run
 from .builder import Build, authorize, paid_plan, require_paid_plan, workspace
 from .cli_parser import INSTALL, INTRO, QUICK_START, build_parser
@@ -15,7 +16,7 @@ from .events import InputRequired
 from .feedback import submit_feedback
 from .history import history_command, load_session
 from .host import hook_command
-from .hosted_templates import first_run, template_label
+from .hosted_templates import ask_from_catalog, choose_host, first_run, published_templates, template_label
 from .integration import integration_command
 from .multiplayer import (
     multiplayer_command,
@@ -26,7 +27,7 @@ from .settings import effective_settings, settings_command
 from .multi_names import fill
 from .share import access, ask, check_id, install
 from .snapshots import sources_command
-from .terminal import banner, welcome_banner
+from .terminal import banner, session_banner
 from .ui import confirm, edit
 from .updates import notify_update, update_command
 
@@ -109,10 +110,10 @@ def welcome():
     amps = installed_multis()
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
     if interactive:
+        if (client.ROOT / "builder-token").is_file():
+            return "menu"
         if amps:
             return "session"
-        welcome_banner()
-        status("Use your Melitra account to browse pre-built Multis. Sign-in opens in your browser if needed.")
         return "templates"
     print(INTRO, flush=True)
     if amps:
@@ -131,6 +132,86 @@ def welcome():
         flush=True,
     )
     print("Run melitra help for examples.", flush=True)
+
+
+def intro_balance():
+    try:
+        credits()
+    except (OSError, RuntimeError, ValueError, KeyError):
+        status("Credit balance unavailable. Run melitra credits to check again.")
+
+
+def ask_one_multi():
+    installed = installed_multis()
+    if installed:
+        print("  1. Browse pre-built Multis")
+        for number, multi in enumerate(installed, start=2):
+            print(f"  {number}. {multi.name} (installed)")
+        while True:
+            choice = ui.guide_answer(ui.prompt("Choose a Multi [1], or /menu: "))
+            if choice in ("", "1"):
+                break
+            selected = next((multi for n, multi in enumerate(installed, 2) if choice == str(n)), None)
+            if selected:
+                question = ui.guide_answer(ui.message_prompt("Your question, or /menu: "))
+                if question:
+                    run_ask(selected.identifier, question)
+                return
+    authorize("login")
+    if ask_from_catalog(published_templates()):
+        intro_balance()
+
+
+def open_assistant():
+    authorize("login")
+    return choose_host(published_templates())
+
+
+def interactive_menu(*, guide=False, signed_in=False, in_session=False):
+    while True:
+        try:
+            if guide:
+                guide = False
+                session_banner("Getting started")
+                if not signed_in:
+                    ui.intro_progress(0)
+                    if not (client.ROOT / "builder-token").is_file():
+                        status("Sign-in opens in your browser.")
+                        while True:
+                            answer = ui.guide_answer(ui.prompt("Press Enter to sign in, /menu for options, or q to quit: "))
+                            if not answer:
+                                break
+                            if answer.lower() == "q":
+                                return
+                    authorize("login")
+                return first_run(intro_balance)
+            print("\nMelitra\n"
+                  "\n  1  Ask one Multi"
+                  "\n  2  Work in Claude Code or Codex with your Multis"
+                  "\n  3  Chat in Melitra and invite Multis or a coding assistant"
+                  "\n  4  Check credits"
+                  "\n  5  Getting-started guide"
+                  "\n  q  Quit\n")
+            choice = ui.prompt("Choose an option: ").strip().lower()
+            if choice in ("", "q"):
+                return
+            if choice == "1":
+                ask_one_multi()
+            elif choice == "2":
+                return open_assistant()
+            elif choice == "3":
+                if in_session:
+                    return
+                return run_session(None)
+            elif choice == "4":
+                authorize("login")
+                intro_balance()
+            elif choice == "5":
+                guide = True
+            else:
+                status("Choose 1 through 5, or q to quit.")
+        except ui.OpenMenu:
+            continue
 
 
 def ask_command(args):
@@ -307,9 +388,8 @@ def main():
             args = parser.parse_args([command])
         if args.command == "logout":
             return logout()
-        if args.command == "templates":
-            authorize("login")
-            return first_run()
+        if args.command in ("templates", "menu"):
+            return interactive_menu(guide=args.command == "templates")
         if args.command == "session":
             return ask_command(args)
         if args.command == "sources":
@@ -364,10 +444,10 @@ def main():
                 login()
             authorize("login")
             status("✓ Signed in to Melitra")
+            if args.command == "login" and sys.stdin.isatty() and sys.stdout.isatty():
+                return interactive_menu(guide=True, signed_in=True)
             credits()
             if args.command == "login":
-                if sys.stdin.isatty() and sys.stdout.isatty():
-                    return first_run()
                 status("Run melitra list to see available Multis.")
     except (KeyboardInterrupt, EOFError):
         status("\nStopped.")
