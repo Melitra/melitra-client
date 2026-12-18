@@ -2,6 +2,14 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.3.0
+
+- Choose a pre-built Multi by its Studio description, then press Tab to edit its suggested prompt. Multiline pastes stay together until you send.
+- Continue in Claude Code or Codex with ChiefTechnicalMulti, WebDevMulti, or both. Each selected Multi can review once per shared user turn. In Claude Code, open `/multi-replies` to expand Why and How.
+- Invite published Multis and coding assistants into a Melitra-hosted chat with `/invite`. Report a problem from the chat with `/feedback` or from the shell with `melitra feedback`.
+
+[CLI onboarding and multiplayer changes](https://github.com/Melitra/melitra-client/pull/12)
+
 ## 1.2.0
 
 - Run `melitra` after a fresh install to sign in, choose a pre-built Multi, and ask your first question. After the answer, invite the same Multi into Claude Code or Codex. [#9](https://github.com/Melitra/melitra-client/pull/9)
