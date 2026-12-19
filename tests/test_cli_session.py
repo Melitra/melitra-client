@@ -93,6 +93,7 @@ def test_session_paste_with_command_lines_is_one_turn(monkeypatch):
     from prompt_toolkit.input import create_pipe_input
     from prompt_toolkit.output import DummyOutput
 
+    monkeypatch.setenv("TERM", "xterm-256color")
     ask = Mock(return_value={"response": "Advice"})
     monkeypatch.setattr(session.share, "ask", ask)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
@@ -105,8 +106,13 @@ def test_session_paste_with_command_lines_is_one_turn(monkeypatch):
         ask.side_effect = answer
         keyboard.send_text("\x1b[200~/invite Claude\r\n\r\n  explain this\r/end\x1b[201~ please\r")
         session.run_session(Amp("amp", "Coach"))
-    ask.assert_called_once_with("amp", style_prompt("/invite Claude\n\n  explain this\n/end please"),
-                                show_cost=False)
+    ask.assert_called_once()
+    (identifier, prompt), options = ask.call_args
+    pasted, guidance = prompt.split("\n\n[", 1)
+    assert identifier == "amp"
+    assert pasted == "/invite Claude\n\n  explain this\n/end please"
+    assert "Markdown headings for Why, How, and Next steps" in guidance
+    assert options == {"show_cost": False}
 
 
 def test_session_shortcuts_dispatch_without_sending_to_participants(monkeypatch, ask):
