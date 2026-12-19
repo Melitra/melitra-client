@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import time
 import unicodedata
@@ -124,6 +125,14 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def report_request_id(response, method):
+    if os.environ.get("MELITRA_DIAGNOSTICS") != "1":
+        return
+    request_id = response.headers.get("X-Request-ID") if response.headers else None
+    if isinstance(request_id, str) and re.fullmatch(r"[0-9a-f]{32}", request_id):
+        print(f"Melitra {method} HTTP {response.getcode()} request_id={request_id}", file=sys.stderr)
+
+
 def request(path, body=None, *, token=None, method=None, form=False, label="Contacting Melitra", timeout=450):
     headers = {"Accept": "application/json"}
     if token:
@@ -147,8 +156,10 @@ def request(path, body=None, *, token=None, method=None, form=False, label="Cont
     with working(label):
         try:
             with build_opener(NoRedirect).open(req, timeout=timeout) as response:
+                report_request_id(response, req.get_method())
                 return json.load(response)
         except HTTPError as exc:
+            report_request_id(exc, req.get_method())
             try:
                 body = exc.read(4096) if exc.code in FREE_MESSAGES else b""
             except (OSError, HTTPException):

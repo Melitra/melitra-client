@@ -348,3 +348,7 @@ paste GitHub issue and pull request links directly (plain text or Markdown).
 The CLI sends the issue text and available PR patches to the selected Multi.
 Private repositories use your existing GitHub CLI login or GitHub token.
 Use `melitra ask --preview-only "QUESTION"` to inspect the assembled context.
+
+## Request diagnostics
+
+Run a command with `MELITRA_DIAGNOSTICS=1` to print the HTTP method, status, and server request ID to stderr for each CLI API response that supplies one. For example, use `MELITRA_DIAGNOSTICS=1 melitra templates ChiefTechnicalMulti "Your question"`. Include the relevant IDs when reporting a problem.
