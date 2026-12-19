@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import share
-from .client import store
+from .client import diagnostics_enabled, store
 from .discovery import installed_multis, select_multi
 from .multi_names import SPONSORED_MULTI_NAME
 
@@ -122,8 +122,8 @@ def register_settings(sub):
         ),
         epilog=f"Try melitra settings participation manual or melitra settings multi {SPONSORED_MULTI_NAME} --project.",
     )
-    parser.add_argument("setting", nargs="?", choices=["participation", "multi", "amp", "reset"],
-                        help="Reset clears both preferences in the selected scope")
+    parser.add_argument("setting", nargs="?", choices=["participation", "multi", "amp", "diagnostics", "reset"],
+                        help="Diagnostics is device-wide. Reset clears Multi and participation preferences in the selected scope.")
     parser.add_argument("value", nargs="?", help="always, manual, off, or an installed Multi name or ID")
     parser.add_argument("--multi", "--amp", dest="amp", metavar="NAME", help="Select a Multi by name or ID")
     parser.add_argument("--project", action="store_true", help="Save for this Git root or current directory")
@@ -139,7 +139,11 @@ def settings_command(args):
     cwd = Path.cwd()
     project = project_root(cwd)
     changes = {}
-    if args.setting == "participation":
+    if args.setting == "diagnostics":
+        if args.value not in ("on", "off") or args.project or args.amp is not None:
+            raise ValueError("Use melitra settings diagnostics on or off for this device.")
+        store(share.ROOT / "settings" / "diagnostics", args.value)
+    elif args.setting == "participation":
         if args.value not in MODES:
             raise ValueError("Use melitra settings participation always, manual or off.")
         changes["participation"] = args.value
@@ -182,6 +186,7 @@ def settings_command(args):
         label = next((amp.name for amp in installed_multis() if amp.identifier == settings.amp),
                      f"{settings.amp} (missing, choose another with melitra settings multi NAME)")
     print(f"Project        {str(project)!r}")
+    print("CLI diagnostics  " + ("on" if diagnostics_enabled(share.ROOT) else "off"))
     print(f"Participation  {settings.participation} ({settings.participation_source})")
     print(f"Multi          {label} ({settings.amp_source})")
     print("Your coding agent controls file and tool access. The hosted Multi receives the current prompt when invoked.")

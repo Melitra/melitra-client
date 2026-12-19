@@ -124,15 +124,25 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def diagnostics_enabled(root):
+    try:
+        return (root / "settings" / "diagnostics").read_text(encoding="ascii").strip() == "on"
+    except FileNotFoundError:
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
 def request(path, body=None, *, token=None, method=None, form=False, label="Contacting Melitra", timeout=450):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
     shared_invoke = token and token.startswith(("amp_trial_", "amp_live_", "amp_plugin_")) and path.endswith("/invoke")
-    if shared_invoke or (path.startswith("/v1/multis/") and path.endswith("/invoke")):
+    diagnostics = diagnostics_enabled(ROOT)
+    if diagnostics:
         from .updates import VERSION
         headers["User-Agent"] = "Melitra-CLI/" + VERSION
-    if shared_invoke:
+    if shared_invoke and diagnostics:
         try:
             caller = builder_grant(ROOT)["access_token"]
         except FileNotFoundError:

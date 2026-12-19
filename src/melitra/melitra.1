@@ -26,7 +26,7 @@ melitra \- bring an expert's judgment into a coding session or terminal chat
 .RB [ list " | " show " ID | " delete " ID" ]
 .br
 .B melitra settings
-.RB [ participation " MODE | " multi " NAME | " reset ]
+.RB [ participation " MODE | " multi " NAME | " diagnostics " on|off | " reset ]
 .RB [ \-\-project ]
 .br
 .B melitra feedback
@@ -74,7 +74,9 @@ List installed Multis and available published templates.
 With multiple Multis, select one with melitra settings multi NAME.
 .TP
 .B settings
-Display effective settings.
+Display effective settings. CLI diagnostics are on by default and run silently.
+Use melitra settings diagnostics off to disable optional CLI attribution on this device.
+Use melitra settings diagnostics on to enable it again.
 Participation defaults to always, which checks each prompt locally.
 Manual mode waits for an explicit request such as Ask Melitra.
 Off disables hook participation.

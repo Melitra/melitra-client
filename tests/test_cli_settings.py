@@ -98,3 +98,13 @@ def test_concurrent_updates_preserve_distinct_fields(command):
         list(pool.map(settings.settings_command, changes))
     result = settings.effective_settings(Path.cwd())
     assert (result.participation, result.amp) == ("manual", IDENTIFIER)
+
+
+def test_device_diagnostics_opt_out_survives_project_and_preference_resets(command):
+    assert "CLI diagnostics  on" in command()
+    assert "CLI diagnostics  off" in command("diagnostics", "off")
+    assert "CLI diagnostics  off" in command("reset")
+    assert "CLI diagnostics  off" in command("reset", "--project")
+    with pytest.raises(ValueError, match="this device"):
+        command("diagnostics", "on", "--project")
+    assert "CLI diagnostics  on" in command("diagnostics", "on")
