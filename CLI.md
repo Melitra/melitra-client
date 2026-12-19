@@ -348,3 +348,9 @@ paste GitHub issue and pull request links directly (plain text or Markdown).
 The CLI sends the issue text and available PR patches to the selected Multi.
 Private repositories use your existing GitHub CLI login or GitHub token.
 Use `melitra ask --preview-only "QUESTION"` to inspect the assembled context.
+
+## CLI diagnostics
+
+By default, the CLI identifies its version on requests to the Melitra API so support can diagnose failures in server logs. For shared Multi calls, a saved sign-in can also identify the caller. Diagnostics run silently and add no prompts, answers, or files to the diagnostic data.
+
+Run `melitra settings diagnostics off` to disable this optional attribution across projects on this device. Use `melitra settings` to check the setting and `melitra settings diagnostics on` to enable it again. The service still records operational details such as request ID, action, status, and duration, and processes credentials needed to authorize and bill requests.

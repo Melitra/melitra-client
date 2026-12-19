@@ -2,6 +2,10 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## 1.3.2
+
+- Server-side CLI diagnostics are enabled by default. Run `melitra settings diagnostics off` to opt out on this device.
+
 ## 1.3.1
 
 - Returning users with a saved sign-in land on the main menu. The first-run guide shows a checklist, tracks credits, and accepts `/menu` at any prompt.
