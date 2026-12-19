@@ -1,6 +1,6 @@
 # Working on Melitra Client
 
-This repository builds the `melitra` Python distribution and terminal command. The source lives under `src/melitra/`. Introduce the product as **Melitra Multi**, then use **Multi** or **Multis**. Use **Studio** for the web app and `from melitra import multi` in Python examples.
+This repository builds two independently released `melitra` packages. Python lives under `src/melitra/` with tests in `tests/`. Node.js has its own CLI, SDK, tests, and package manifest in `typescript/`. Introduce the product as **Melitra Multi**, then use **Multi** or **Multis**. Use **Studio** for the web app and `from melitra import multi` in Python examples.
 
 ## Find the right code
 

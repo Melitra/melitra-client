@@ -18,3 +18,12 @@ steps:
       - "python -m pip install dist/*.whl"
       - "melitra --version"
       - "python -m pytest -q"
+
+  - label: "Test and pack Node.js client"
+    timeout_in_minutes: 10
+    plugins:
+      - docker#v5.14.0:
+          image: "node:22-bookworm"
+          mount-buildkite-agent: false
+    command:
+      - "cd typescript && npm ci && npm test && npm pack"

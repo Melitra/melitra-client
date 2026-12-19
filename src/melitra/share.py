@@ -6,6 +6,7 @@ import re
 import sys
 import zipfile
 from .response_style import style_prompt
+from .replies import show_reply
 from .events import emit, scripted, InputRequired
 from .client import ROOT, request, status, store
 from .ui import confirm
@@ -177,5 +178,8 @@ def ask(identifier, prompt, as_json=False, *, show_cost=True, timeout=450):
     reply = invoke(identifier, prompt, token, timeout=timeout, session_id=uuid.uuid4().hex)
     emit("request_completed", payer="creator", credits=cost)
     if not scripted():
-        print(json.dumps(reply) if as_json else reply["response"])
+        if as_json:
+            print(json.dumps(reply))
+        else:
+            show_reply(reply["response"])
     return reply

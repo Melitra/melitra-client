@@ -1,6 +1,6 @@
 # Contributing to Melitra Client
 
-We welcome fixes, documentation improvements, and examples for the CLI and Python SDK. Small corrections can go straight to a pull request. For a new command, a change to the Python API, or a change to which prompts leave a developer’s machine, open a feature request first so maintainers and users can discuss the behavior.
+We welcome fixes, documentation improvements, and examples for the CLI and the Python and TypeScript SDKs. Small corrections can go straight to a pull request. For a new command, a change to either SDK API, or a change to which prompts leave a developer’s machine, open a feature request first so maintainers and users can discuss the behavior.
 
 ## Set up a checkout
 
