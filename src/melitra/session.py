@@ -8,7 +8,8 @@ from . import client, share, ui, session_guests
 from .events import InputRequired
 from .feedback import send_feedback
 from .history import save_session
-from .response_style import MAX_PROMPT_CHARS, style_prompt
+from .response_style import MAX_PROMPT_CHARS
+from .replies import reply_prompt, show_reply
 from .terminal import participant_reply, session_banner, status
 
 
@@ -124,7 +125,7 @@ def _ask_participants(members, payload):
             try:
                 answer = participant_reply(guest.name, session_guests.reply(guest, question))
                 answers.append(answer)
-                print(answer)
+                show_reply(answer)
             except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
                 status(f"{guest.name}: {error}")
         return "\n\n".join(answers)
@@ -138,7 +139,7 @@ def _ask_participants(members, payload):
             replies.append(participant_reply(row["name"], row["response"]))
     if replies:
         answer = "\n\n".join(replies)
-        print(answer)
+        show_reply(answer)
         return answer
 
 
@@ -278,7 +279,7 @@ def run_session(amp, saved=None):
             status(f"Conversation exceeds {MAX_PROMPT_CHARS:,} characters. Shorten your message or use /clear.")
             continue
         try:
-            answer = _ask_participants(members, style_prompt(prompt, message))
+            answer = _ask_participants(members, reply_prompt(prompt, message))
         except (OSError, RuntimeError, ValueError) as error:
             status(f"✗ {error}")
             continue
@@ -291,4 +292,4 @@ def run_session(amp, saved=None):
 
 def run_ask(identifier, prompt, as_json=False, *, read_stdin=False):
     question = _one_shot(prompt, read_stdin)
-    return share.ask(identifier, style_prompt(question), as_json)
+    return share.ask(identifier, reply_prompt(question, question, as_json=as_json), as_json)

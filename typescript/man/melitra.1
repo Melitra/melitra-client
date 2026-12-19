@@ -1,0 +1,42 @@
+.TH MELITRA 1 "December 2026" "Melitra for Node.js" "User Commands"
+.SH NAME
+melitra \- ask a Melitra Multi from Node.js
+.SH SYNOPSIS
+.B melitra
+.br
+.B melitra templates
+.RI [ NAME " question" ]
+.br
+.B melitra ask
+.RB [ \-\-multi " NAME" ]
+.RB [ \-\-file " PATH" ]
+.RB [ \-\-diff ]
+.RB [ \-\-preview\-only ]
+.RI [ question ]
+.br
+.B melitra session
+.RB [ \-\-multi " NAME | " \-\-resume " ID" ]
+.br
+.B melitra settings diagnostics
+.I on|off
+.SH GETTING STARTED
+Run npx melitra from a project with the package installed.
+Amplie guides you through browser sign-in, a first question, and choosing
+a coding assistant and Multis. After sign-in, use melitra menu to revisit the guide.
+Use melitra templates to list hosted Multis and melitra credits to check your balance.
+A hosted template answer uses one caller credit.
+.SH REPLIES AND SESSIONS
+In interactive replies, type w or h and press Enter to expand or collapse
+Why or How. An empty Enter continues. Use melitra session for follow-up questions.
+Use /participants to list participants, /invite NAME to add one, /save to keep
+the conversation, and /end to leave. Use melitra history list to find a saved session.
+.SH SETTINGS
+Run melitra settings to show the effective preferences.
+Use melitra settings participation off to disable automatic coding-host reviews.
+CLI diagnostics are on by default. Use melitra settings diagnostics off to omit
+the CLI version and optional signed-in caller attribution from Melitra API requests.
+Use on to restore them. This device-wide choice is shared with Python and survives settings resets.
+.SH OTHER COMMANDS
+Use melitra use access to install a shared Multi, melitra multiplayer to manage
+groups, melitra build to work with Studio workspaces, and melitra feedback to
+send a report. Run melitra \-\-help for command forms.

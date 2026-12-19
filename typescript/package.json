@@ -1,0 +1,47 @@
+{
+  "name": "melitra",
+  "version": "1.0.0",
+  "description": "Melitra Multi CLI and SDK for Node.js",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Melitra/melitra-client.git",
+    "directory": "typescript"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "melitra": "./dist/cli.js"
+  },
+  "man": [
+    "./man/melitra.1"
+  ],
+  "files": [
+    "man",
+    "dist",
+    "assets",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "@types/yauzl": "3.4.0",
+    "typescript": "5.8.3"
+  },
+  "dependencies": {
+    "yauzl": "3.4.0"
+  }
+}

@@ -7,7 +7,7 @@ import uuid
 
 from . import chat_links, client, ui
 from .client import api, status
-from .response_style import style_prompt
+from .replies import reply_prompt, show_reply
 from .session import _one_shot
 
 
@@ -117,7 +117,10 @@ def invoke_template(skill, name, question, *, timeout=450):
 def ask_template(templates, name, prompt, as_json):
     row = find_template(templates, name)
     message = _one_shot(prompt, False)
-    question = style_prompt(chat_links.attach(message), message)
+    question = reply_prompt(chat_links.attach(message), message, as_json=as_json)
     status("This request uses one of your Melitra credits.")
     answer = invoke_template(row["id"], row["name"], question)
-    print(json.dumps(answer) if as_json else answer["answer"])
+    if as_json:
+        print(json.dumps(answer))
+    else:
+        show_reply(answer["answer"])

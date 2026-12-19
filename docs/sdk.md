@@ -50,3 +50,5 @@ print(result)
 ```
 
 The CLI reference covers scripted builds, progress callbacks, and credit budgets. [Scripts and callbacks](../CLI.md#scripts-and-callbacks) · [Developer portal](https://melitra.com/build/)
+
+For Node.js applications, see the [TypeScript SDK examples and API conventions](../typescript/README.md#use-the-sdk).

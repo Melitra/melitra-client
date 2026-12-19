@@ -10,6 +10,7 @@ from .client import store
 from .discovery import installed_multis, select_multi
 from .multi_names import SPONSORED_MULTI_NAME
 from .events import InputRequired, emit, listener, scripted
+from .replies import show_reply
 from .response_style import MAX_PROMPT_CHARS, style_prompt
 from .session import _one_shot
 from .settings import _locked
@@ -187,6 +188,6 @@ def run_board(board, prompt, *, max_credits, synthesize=None, read_stdin=False, 
         lines.append(f"Synthesis · {lead.name}\n{synthesis.get('response') or synthesis['error']}")
     response = "\n\n".join(lines)
     if not scripted():
-        print(response)
+        show_reply(response)
     return {"board": name, "answers": answers, "synthesis": synthesis, "complete": complete,
             "credits_requested": credits_requested, "response": response}

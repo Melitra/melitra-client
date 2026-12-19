@@ -1,0 +1,67 @@
+name: Publish package to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (for example, 1.0.0)
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the approved npm tarball
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify and smoke-test the release tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$SHA256" =~ ^[0-9a-f]{64}$ ]]
+          archive="melitra-${VERSION}.tgz"
+          gh release download "npm-v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$archive" --dir dist
+          echo "$SHA256  dist/$archive" | sha256sum --check
+          tar -xOzf "dist/$archive" package/package.json | jq -e --arg v "$VERSION" '.name == "melitra" and .version == $v'
+          mkdir consumer
+          cd consumer
+          npm install --ignore-scripts --no-audit "../dist/$archive"
+          ./node_modules/.bin/melitra --version
+          node --input-type=module -e 'import { multi } from "melitra"; if (typeof multi !== "function") process.exit(1)'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-npm-package
+          path: dist/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-npm-package
+          path: dist
+      - run: npm publish ./dist/*.tgz --access public --registry=https://registry.npmjs.org/

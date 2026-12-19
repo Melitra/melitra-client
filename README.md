@@ -1,8 +1,8 @@
-# <img src="images/melitra-client.png" alt="Melitra Client — CLI and Python SDK" width="100%">
+# <img src="images/melitra-client.png" alt="Melitra Client — CLI, Python and TypeScript SDKs" width="100%">
 
-A **Melitra Multi** brings a person’s judgment into a decision. Use Multis from your terminal, coding assistant, or Python app. Ask ChiefTechnicalMulti for an engineering review, or build a Multi from examples of decisions you’ve made.
+A **Melitra Multi** brings a person’s judgment into a decision. Use Multis from your terminal, coding assistant, or Python or Node.js app. Ask ChiefTechnicalMulti for an engineering review, or build a Multi from examples of decisions you’ve made.
 
-**Contents** · [See a Multi](#see-a-multi) · [Quickstart](#quickstart) · [Use Python](#use-python) · [Build a Multi](#build-a-multi) · [Documentation](#documentation) · [Contributing](#contributing) · [License](#license)
+**Contents** · [See a Multi](#see-a-multi) · [Quickstart](#quickstart) · [TypeScript and Node.js](#typescript-and-nodejs) · [Use Python](#use-python) · [Build a Multi](#build-a-multi) · [Documentation](#documentation) · [Contributing](#contributing) · [License](#license)
 
 ## Use a hosted template
 
@@ -21,7 +21,7 @@ Should one thumbs-down change the instructions that every customer gets? In this
 
 ## Quickstart
 
-**1. Install the client.** Use Python 3.10 or later. On Windows, run these commands in WSL2.
+**1. Choose your client.** For Node.js 22.13 or later, follow the [TypeScript install instructions](typescript/README.md#install-and-ask-a-multi) and launch with `npx melitra`. For Python, use Python 3.10 or later. On Windows, run these commands in WSL2.
 
 ```sh
 python3 -m venv .venv
@@ -38,6 +38,8 @@ Open **Use a Multi** in Studio and choose **CLI** on the ChiefTechnicalMulti car
 </details>
 
 With a saved sign-in, `melitra` opens the main menu. Run `melitra menu` directly or type `/menu` at any guide prompt. Ask one Multi for a single reply. Choose Claude Code or Codex to work in that assistant while Multis advise it. Choose a Melitra session to host the conversation in Melitra and invite Multis or coding assistants with /invite. In the coding team picker, pick one assistant, then enter numbers such as 1,2,4 to select several Multis, or all to select every listed Multi. In a Melitra session, enter /invite ChiefTechnicalMulti, WebDevMulti to invite both together. The menu also offers credits and the guide. The guide lists each step and checks it off as you go. It shows account credits used and left after sign-in and refreshes the balance after your first answer.
+
+In interactive terminal replies, type `w` for Why or `h` for How, then press Enter. An empty Enter continues. Check CLI attribution with `melitra settings` and turn it off across both clients with `melitra settings diagnostics off`.
 
 **2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then type a question or press Tab to fill in Studio’s suggested prompt. Edit it before pressing Enter to send, or leave the line empty to finish. After the answer, choose Claude Code or Codex to start a multiplayer session in your current folder.
 
@@ -136,4 +138,8 @@ Bug reports, examples, documentation fixes, and code contributions are welcome. 
 
 ## License
 
-The Melitra CLI and Python SDK are licensed under the [Apache License, Version 2.0](LICENSE).
+The Melitra CLI, Python and TypeScript SDKs are licensed under the [Apache License, Version 2.0](LICENSE).
+
+## TypeScript and Node.js
+
+The [TypeScript package](typescript/README.md) provides a Node.js SDK and a CLI for hosted templates, shared Multis, and Studio workspaces. Its README covers tarball installation, SDK examples, and the commands available in this port.

@@ -1,5 +1,7 @@
 # Melitra CLI
 
+For the Node.js CLI, see the [TypeScript command and installation guide](typescript/README.md). The Python CLI includes additional commands for source snapshots, persistent host connections, and updates.
+
 Use this guide to install the Melitra CLI, consult a Multi in the terminal, or connect it to a coding agent. To see a command’s options and examples locally, run `melitra help ask` or `melitra help build`.
 
 ## Use a hosted template
@@ -348,6 +350,10 @@ paste GitHub issue and pull request links directly (plain text or Markdown).
 The CLI sends the issue text and available PR patches to the selected Multi.
 Private repositories use your existing GitHub CLI login or GitHub token.
 Use `melitra ask --preview-only "QUESTION"` to inspect the assembled context.
+
+The [npm client guide](typescript/README.md#cli-coverage) lists the commands available through `npx melitra`.
+
+In an interactive Python or Node terminal, Multi replies render Markdown headings, bold text, and blockquotes. Type **w** or **h** and press Enter to expand or collapse a Why or How section. Press Enter on an empty prompt to continue. Piped output retains the original reply text.
 
 ## CLI diagnostics
 

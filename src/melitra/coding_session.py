@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 
+from .replies import normalize_quoted_titles, reply_parts, terminal_markdown
 from . import ui
 from .events import listener
 from .response_style import MAX_PROMPT_CHARS
@@ -218,66 +219,6 @@ def session_review(host, event, state):
         database.close()
 
 
-def _terminal_markdown(answer, columns):
-    # Claude displays Stop hook context as plain text. Lay it out for that viewport.
-    from rich.console import Console
-    from rich.markdown import Markdown
-
-    console = Console(width=max(20, min(columns - 8, 96)), color_system=None,
-                      force_terminal=False, highlight=False)
-    source = "".join(ch for ch in answer if ch in "\n\t" or 32 <= ord(ch) < 127 or ord(ch) >= 160)
-    markdown = Markdown(source, hyperlinks=False)
-    for token in markdown.parsed:
-        for child in token.children or ():
-            if child.type == "softbreak":
-                child.type = "hardbreak"
-
-    lines = []
-    for segments in console.render_lines(markdown, pad=False):
-        line = ""
-        for text, style, control in segments:
-            if control:
-                continue
-            label = text.strip().casefold().rstrip(":")
-            if style and style.bold and (not lines or label in {"why", "how"} or label.startswith("next step")):
-                line += "\x1b[1m" + text + "\x1b[22m"
-            else:
-                line += text
-        lines.append(line.rstrip())
-    return "\n".join(lines).strip("\n")
-
-
-def _reply_parts(answer):
-    """Split the published Markdown at disclosure headings, retaining each block in order."""
-    parts = []
-    label = None
-    lines = []
-    fence = ""
-    for line in answer.splitlines():
-        content = re.sub(r"^\s*> ?", "", line)
-        marker = re.match(r"^\s*(`{3,}|~{3,})", content)
-        if marker:
-            if not fence:
-                fence = marker[1]
-            elif marker[1].startswith(fence):
-                fence = ""
-        heading = None if fence else re.match(
-            r"^\s*(?:#{1,6}\s+)?(?:\*\*|__)?(Why|How)(?:\*\*|__)?"
-            r"(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$", content, re.I)
-        boundary = not fence and label and (re.match(r"^---+\s*$", content) or
-                    re.match(r"^(?:#{1,6}\s+|\*\*|__)?Next steps?\b", content, re.I))
-        if heading or boundary:
-            if lines or label:
-                parts.append({"label": label, "body": "\n".join(lines).strip()})
-            label = heading[1].capitalize() if heading else None
-            lines = [heading[2]] if heading else [line]
-        else:
-            lines.append(content if label else line)
-    if lines or label:
-        parts.append({"label": label, "body": "\n".join(lines).strip()})
-    return parts
-
-
 def _team_review(host, team, question, mode, columns=80, directory=None, turn=None):
     replies = []
     missed = []
@@ -296,10 +237,10 @@ def _team_review(host, team, question, mode, columns=80, directory=None, turn=No
         message += "\nNo feedback received from " + ", ".join(missed) + "."
     if not replies:
         return {"systemMessage": message.strip()}, message
-    transcript = "Multi replies\n\n" + message
+    transcript = "Multi replies\n\n" + normalize_quoted_titles(message)
     if host == "claude":
         if directory and (directory / "reader-ready").is_file():
-            cards = [{"name": name, "parts": _reply_parts(answer)} for name, answer in replies]
+            cards = [{"name": name, "parts": reply_parts(normalize_quoted_titles(answer))} for name, answer in replies]
             (directory / f"turn-{turn}.json").write_text(json.dumps(cards))
             source = directory / f"turn-{turn}.md"
             source.write_text(message)
@@ -310,14 +251,14 @@ def _team_review(host, team, question, mode, columns=80, directory=None, turn=No
             for card in cards:
                 body = "\n\n".join("▸ " + part["label"] if part["label"] else part["body"]
                                    for part in card["parts"])
-                summaries.append(participant_reply(card["name"], _terminal_markdown(body, columns)))
+                summaries.append(participant_reply(card["name"], terminal_markdown(body, columns)))
             if missed:
                 summaries.append("No feedback received from " + ", ".join(missed) + ".")
             summary = "\n\n".join(summaries)
             context = (f"Multi replies · /multi-replies {turn} to expand Why or How\n\n{summary}"
                        f"\n\nFull participant feedback for Claude: {source}")
             return {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": context}}, message
-        rendered = [participant_reply(name, _terminal_markdown(answer, columns)) for name, answer in replies]
+        rendered = [participant_reply(name, terminal_markdown(normalize_quoted_titles(answer), columns)) for name, answer in replies]
         if missed:
             rendered.append("No feedback received from " + ", ".join(missed) + ".")
         context = "Multi replies\n\n" + "\n\n".join(rendered)
