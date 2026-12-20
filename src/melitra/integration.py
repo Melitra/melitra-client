@@ -18,6 +18,8 @@ _HOSTS = {
     "claude": ("CLAUDE_CONFIG_DIR", ".claude", "settings.json"),
 }
 _LABEL = "Checking Melitra Multi participation"
+# The npm client recognizes this prefix without running the configured executable.
+_GUEST_GUARD = 'if [ "${MELITRA_SESSION_GUEST:-}" = 1 ]; then echo "{}"; exit 0; fi; '
 
 
 def register_integration(sub):
@@ -66,6 +68,7 @@ def _owned(handler, host):
     command = handler.get("command")
     if not isinstance(command, str):
         return False
+    command = command.removeprefix(_GUEST_GUARD)
     try:
         args = shlex.split(command)
     except ValueError:
@@ -164,6 +167,7 @@ def integration_command(args):
         raise ValueError("Use --name with --plugin or --token.")
     template = find_template(published_templates(), args.template) if args.template else None
     handler = _handler(host, template)
+    handler["command"] = _GUEST_GUARD + handler["command"]
     status(f"Install a user-wide prompt hook in {path}?")
     if template:
         status(f"{template['name']} participates when you invite it with @Melitra. Each reply uses 1 of your credits.")

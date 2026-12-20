@@ -21,6 +21,7 @@ import { loadSession, saveSession, type Turn } from "./history.js";
 import { attachLinks } from "./github.js";
 import { settings } from "./settings.js";
 import { interactive } from "./guide.js";
+import { checkGuestHook } from "./guest-hook.js";
 import { login } from "./login.js";
 type Member = {
   id: string;
@@ -33,6 +34,7 @@ async function member(name: string): Promise<Member> {
   const key = name.toLowerCase();
   if (["claude", "claude code", "codex"].includes(key)) {
     const host = key === "codex" ? "codex" : "claude";
+    checkGuestHook(host);
     return {
       id: host,
       name: host === "claude" ? "Claude Code" : "Codex",
@@ -59,6 +61,7 @@ async function ask(m: Member, question: string, other: string[]) {
     return (await invokeSaved(m.access, savedToken(m.id), question, 450000))
       .response;
   if (m.template) return (await invokeTemplate(m.template, question)).answer;
+  checkGuestHook(m.host!);
   const cwd = mkdtempSync(join(tmpdir(), "melitra-guest-"));
   try {
     const args =

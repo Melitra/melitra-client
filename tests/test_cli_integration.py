@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import shlex
+import subprocess
 import sys
 from unittest.mock import Mock
 
@@ -45,7 +46,7 @@ def test_register_reinstall_remove(profile, tmp_path, monkeypatch, capsys, host,
         assert startup["hooks"][0]["command"] == config["hooks"]["UserPromptSubmit"][-1]["hooks"][0]["command"]
     group = config["hooks"]["UserPromptSubmit"][-1]
     handler, = group["hooks"]
-    assert shlex.split(handler["command"]) == [sys.argv[0], "hook", host]
+    assert shlex.split(handler["command"].removeprefix(integration._GUEST_GUARD)) == [sys.argv[0], "hook", host]
     assert handler["timeout"] == 45
     output = capsys.readouterr().err
     assert "creator pays" in output
@@ -61,7 +62,7 @@ def test_register_reinstall_remove(profile, tmp_path, monkeypatch, capsys, host,
     profile("connect", host, "--yes")
     groups = json.loads(path.read_text())["hooks"]["UserPromptSubmit"]
     assert len(groups) == 2
-    assert shlex.split(groups[-1]["hooks"][0]["command"])[0] == str(moved)
+    assert shlex.split(groups[-1]["hooks"][0]["command"].removeprefix(integration._GUEST_GUARD))[0] == str(moved)
     profile("disconnect", host)
     profile("disconnect", host)
     assert json.loads(path.read_text()) == existing
@@ -143,7 +144,7 @@ def test_prebuilt_multiplayer_hook_invites_selected_template(profile, tmp_path, 
     monkeypatch.setattr(integration, "published_templates", lambda: [{"id": revision, "name": "Coach"}])
     profile("connect", host, "--template", "Coach", "--yes")
     config = json.loads(integration._config_path(host).read_text())
-    argv = shlex.split(config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])[1:]
+    argv = shlex.split(config["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].removeprefix(integration._GUEST_GUARD))[1:]
     parsed = build_parser(argv)[0].parse_args(argv)
     invoke = Mock(return_value={"answer": "Try the smaller change."})
     monkeypatch.setattr(hooks, "invoke_template", invoke)
@@ -158,3 +159,23 @@ def test_prebuilt_multiplayer_hook_invites_selected_template(profile, tmp_path, 
     invoke.assert_called_once()
     profile("disconnect", host)
     assert hooks.EVENT not in json.loads(integration._config_path(host).read_text())["hooks"]
+
+
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_reconnect_upgrades_legacy_registration(profile, tmp_path, host):
+    path = integration._config_path(host)
+    path.parent.mkdir()
+    legacy = integration._handler(host)
+    path.write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [legacy]}]}}))
+    profile("connect", host, "--yes")
+    group, = json.loads(path.read_text())["hooks"]["UserPromptSubmit"]
+    handler, = group["hooks"]
+    command = handler["command"]
+    assert command == integration._GUEST_GUARD + legacy["command"]
+    # Exercise the installed shell command without a real host or a hosted call.
+    with open(sys.argv[0], "w") as script:
+        script.write("#!/bin/sh\necho ordinary-hook\n")
+    for marker, expected in [("1", "{}"), ("", "ordinary-hook")]:
+        result = subprocess.run(["/bin/sh", "-c", command], capture_output=True,
+                                env={**os.environ, "MELITRA_SESSION_GUEST": marker}, check=True, text=True)
+        assert result.stdout.strip() == expected
