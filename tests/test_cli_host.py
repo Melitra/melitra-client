@@ -158,3 +158,12 @@ def test_explicit_claude_request_displays_full_answer(project):
     request.return_value = {"response": answer}
     assert command("hook", "claude", payload=event)["systemMessage"] == "Coach\n\n" + answer
     request.assert_called_once()
+
+
+@pytest.mark.parametrize("name", ["claude", "codex"])
+def test_session_guest_turns_skip_the_user_wide_hook(project, monkeypatch, name):
+    # An invited guest loads the user's host settings, so this hook also sees its turn.
+    command, event, request = project
+    monkeypatch.setenv("MELITRA_SESSION_GUEST", "1")
+    assert command("hook", name, payload=event) == {}
+    request.assert_not_called()

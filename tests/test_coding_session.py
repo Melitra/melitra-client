@@ -87,6 +87,7 @@ def test_melitra_session_guest_receives_shared_turns_until_removed(monkeypatch, 
     session.run_session(InstalledMulti("skill_" + "1" * 32, "Reviewer"))
     assert ask.call_count == 3 and run.call_count == 2
     assert run.call_args.args[0][0] == "/bin/" + host
+    assert all(call.kwargs["env"]["MELITRA_SESSION_GUEST"] == "1" for call in run.call_args_list)
     followup = run.call_args.kwargs["input"]
     for text in ("Build a food app.", "Moderate before publishing.", "I suggest a moderation queue.", "Add offline support."):
         assert text in followup
