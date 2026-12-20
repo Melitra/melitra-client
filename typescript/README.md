@@ -72,3 +72,10 @@ npm pack
 ```
 
 Install the resulting archive into a separate Node project with `npm install /path/to/melitra-1.0.0.tgz`. The archive includes compiled JavaScript, the CLI, and the SDK declarations. Publication to the public registry is a separate release action.
+
+When inviting Claude Code or Codex, the npm client checks the user-wide hook
+installed by the Python CLI. If the invitation reports an older registration,
+update the Python CLI at the displayed path and run its `melitra connect claude`
+or `melitra connect codex` command again, with the same template selection if
+applicable. For Codex, review the updated hook in `/hooks`. Retry the invitation
+once the hook is updated. Sessions without a Melitra hook need no setup.
