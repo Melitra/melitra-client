@@ -25,6 +25,7 @@ export interface RunOptions {
   pr?: string;
   commit?: string;
   files?: string[];
+  website?: string;
   diff?: boolean;
   previewOnly?: boolean;
   prompt?: string;
@@ -62,6 +63,7 @@ export async function askTemplate(
   name: string,
   question: string,
   formatted = false,
+  website?: string,
 ) {
   const rows = (await templates()).filter(
     (r) =>
@@ -69,12 +71,13 @@ export async function askTemplate(
   );
   if (rows.length !== 1)
     throw new Error("Choose a template from melitra templates.");
-  return invokeTemplate(rows[0], await attachLinks(question), formatted);
+  return invokeTemplate(rows[0], website ? question : await attachLinks(question), formatted, website);
 }
 export async function invokeTemplate(
   row: Awaited<ReturnType<typeof templates>>[number],
   question: string,
   formatted = false,
+  website?: string,
 ) {
   if (!question.trim() || [...question].length > 12000)
     throw new Error("Provide a question of at most 12,000 characters.");
@@ -86,6 +89,7 @@ export async function invokeTemplate(
       request_id: uuid(),
       session_id: uuid(),
       published_template_only: true,
+      ...(website ? { website_url: website } : {}),
     }),
   );
 }
@@ -166,7 +170,7 @@ export async function run(
           (options.pr ?? options.commit)!,
           options.pr ? "pr" : "commit",
         );
-      } else {
+      } else if (!options.website) {
         question = await attachLinks(question);
       }
       if ([...question].length > 12000)
@@ -179,7 +183,7 @@ export async function run(
     }
     if (options.previewOnly) {
       emit("completed", { command, step: "preview" });
-      return { prompt: style(question), cost: 0 };
+      return { prompt: style(question), cost: 0, ...(options.website ? { website_url: options.website } : {}) };
     }
     if (options.board) {
       if (command !== "ask" || name)
@@ -207,6 +211,7 @@ export async function run(
       token,
       style(options.formatted ? requestSections(question) : question, question),
       450000,
+      options.website,
     );
     if (typeof result.response !== "string" || !result.response.trim())
       throw new Error("Invalid shared response.");

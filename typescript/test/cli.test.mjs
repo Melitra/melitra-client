@@ -54,10 +54,11 @@ test("CLI access, discovery, and removal interoperate with private Python creden
 test("preview can run before login and never spends credits", () => {
   const result = spawnSync(
     process.execPath,
-    [cli, "ask", "Review this", "--preview-only", "--json"],
+    [cli, "ask", "Review this", "--website", "https://example.org/plans", "--preview-only", "--json"],
     { encoding: "utf8" },
   );
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).cost, 0);
   assert.match(JSON.parse(result.stdout).prompt, /Review this/);
+  assert.equal(JSON.parse(result.stdout).website_url, "https://example.org/plans");
 });

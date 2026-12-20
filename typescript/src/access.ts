@@ -241,6 +241,7 @@ export async function invokeSaved(
   token: string,
   prompt: string,
   timeout: number,
+  website?: string,
 ) {
   const path = item.revision_id
     ? item.multi_id
@@ -253,7 +254,7 @@ export async function invokeSaved(
         production + path + "/invoke",
         "POST",
         cliHeaders(token, true),
-        { prompt },
+        { prompt, ...(website ? { website_url: website } : {}) },
         timeout,
       )
     ).data,

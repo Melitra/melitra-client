@@ -27,7 +27,7 @@ def template_label(row):
     return f"{row['name']} — {description}" if description else row["name"]
 
 
-def command(name, prompt, as_json):
+def command(name, prompt, as_json, *, website=None):
     if name is not None and prompt is None:
         raise ValueError('Supply a question: melitra templates NAME "Question"')
     templates = published_templates()
@@ -40,7 +40,7 @@ def command(name, prompt, as_json):
             if not templates:
                 status("No published templates available.")
         return
-    ask_template(templates, name, prompt, as_json)
+    ask_template(templates, name, prompt, as_json, **({"website": website} if website else {}))
     if not as_json and sys.stdin.isatty() and sys.stdout.isatty():
         selector = shlex.quote(name)
         status(f"Invite this Multi into Claude Code: melitra connect claude --template {selector}")
@@ -107,19 +107,19 @@ def find_template(templates, name):
     return matches[0]
 
 
-def invoke_template(skill, name, question, *, timeout=450):
+def invoke_template(skill, name, question, *, timeout=450, website=None):
     return api(f"/companion-amps/{skill}/invoke", {
         "prompt": question, "request_id": uuid.uuid4().hex, "session_id": uuid.uuid4().hex,
-        "published_template_only": True,
+        "published_template_only": True, **({"website_url": website} if website else {}),
     }, label="Asking " + name, timeout=timeout)
 
 
-def ask_template(templates, name, prompt, as_json):
+def ask_template(templates, name, prompt, as_json, *, website=None):
     row = find_template(templates, name)
     message = _one_shot(prompt, False)
-    question = reply_prompt(chat_links.attach(message), message, as_json=as_json)
+    question = reply_prompt(message if website else chat_links.attach(message), message, as_json=as_json)
     status("This request uses one of your Melitra credits.")
-    answer = invoke_template(row["id"], row["name"], question)
+    answer = invoke_template(row["id"], row["name"], question, **({"website": website} if website else {}))
     if as_json:
         print(json.dumps(answer))
     else:

@@ -290,6 +290,6 @@ def run_session(amp, saved=None):
             history.extend([user_turn, {"role": "assistant", "content": answer}])
 
 
-def run_ask(identifier, prompt, as_json=False, *, read_stdin=False):
+def run_ask(identifier, prompt, as_json=False, *, read_stdin=False, website=None):
     question = _one_shot(prompt, read_stdin)
-    return share.ask(identifier, reply_prompt(question, question, as_json=as_json), as_json)
+    return share.ask(identifier, reply_prompt(question, question, as_json=as_json), as_json, **({"website": website} if website else {}))

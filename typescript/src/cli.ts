@@ -33,12 +33,12 @@ Commands
   melitra login | logout | credits
   melitra settings [participation MODE | multi NAME | diagnostics on|off | reset] [--project]
   melitra list                         List hosted templates and installed Multis
-  melitra templates [NAME "Question"]  Ask on your own credits
+  melitra templates [NAME "Question"] [--website URL]  Ask on your own credits
   melitra use access --plugin FILE.zip [--name NAME]
   melitra use access [ID] < private-token.txt
   melitra use list | forget ID | request ID "Question"
   melitra ask [--multi NAME] ["Question" | -] [--stdin]
-  melitra ask "Question" [--file PATH] [--diff] [--preview-only]
+  melitra ask "Question" [--website URL] [--file PATH] [--diff] [--preview-only]
   melitra feedback [--log FILE]
   melitra multiplayer create NAME MULTI MULTI | list | remove NAME
   melitra ask --multiplayer NAME --max-credits N "Question"
@@ -65,8 +65,10 @@ async function display(result: Data) {
         "To see pre-built Multis available to your account, run melitra login, then melitra templates.",
       );
     else if (!rows.length) status("No published templates available.");
-  } else if (typeof result.prompt === "string" && result.cost === 0)
+  } else if (typeof result.prompt === "string" && result.cost === 0) {
+    if (typeof result.website_url === "string") console.log("Website: " + clean(result.website_url));
     console.log(clean(result.prompt));
+  }
   else if (result.remaining != null) showCredits(result);
   else console.log(JSON.stringify(result, null, 2));
 }
@@ -86,6 +88,7 @@ async function main() {
       version: { type: "boolean" },
       project: { type: "boolean" },
       resume: { type: "string" },
+      website: { type: "string" },
       pr: { type: "string" },
       commit: { type: "string" },
       multiplayer: { type: "string" },
@@ -115,6 +118,9 @@ async function main() {
     console.log("melitra " + version);
     return;
   }
+  if (v.website !== undefined && (!v.website.trim() || !["ask", "templates"].includes(command) ||
+      v.pr || v.commit || v.diff || v.multiplayer || v.board || (command === "templates" && !step)))
+    throw new Error("Use --website URL with a single Multi ask or named template.");
   if (command === "multiplayer" || command === "pedalboard")
     return multiplayer(step, name, p.slice(3));
   if (v.board && v.multiplayer)
@@ -246,13 +252,14 @@ async function main() {
     return readFileSync(0, "utf8");
   };
   if (command === "templates") {
-    if (step && !name)
+    if (step && !name && !v.website)
       throw new InputRequired("Supply a question for the template.");
     result = step
       ? await askTemplate(
           step,
-          name === "-" ? pipe() : name,
+          name === "-" ? pipe() : name ?? "Review this website.",
           terminalReplies() && !v.json && !v.events,
+          v.website,
         )
       : {
           templates: (await templates()).map(
@@ -264,7 +271,7 @@ async function main() {
           ),
         };
   } else {
-    const question = command === "ask" ? step : prompt;
+    const question = command === "ask" ? step ?? (v.website && !v.stdin ? "Review this website." : undefined) : prompt;
     const needPipe =
       (command === "ask" && (v.stdin || !question || question === "-")) ||
       (command === "use" &&
@@ -282,6 +289,7 @@ async function main() {
         pr: v.pr,
         commit: v.commit,
         files: v.file,
+        website: v.website,
         diff: v.diff,
         previewOnly: v["preview-only"],
         prompt: question,

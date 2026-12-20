@@ -127,6 +127,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     templates = sub.add_parser("templates", help="List hosted templates (melitra --list) or ask one using your credits")
     templates.add_argument("name", nargs="?", help="Published template name")
     templates.add_argument("prompt", nargs="?", help="Question, or - to read standard input")
+    templates.add_argument("--website", metavar="URL", help="Review this public page with the template")
     templates.add_argument("--json", action="store_true", help="Print the result as JSON")
     listing = sub.add_parser("list", help="List published templates and installed Multis (alias: --list)")
     register_settings(sub)

@@ -164,6 +164,15 @@ A quoted question or piped input gets one answer. Use `--stdin` to include piped
 
 Use `melitra list --json` for names and IDs, `melitra ask --json "Question"` for one JSON reply, or `--events` for progress on stderr. Run `melitra help ask` for examples and `melitra build` to create your own Multi.
 
+### Review a public website
+
+```sh
+melitra templates WebDevMulti --website example.org/pricing "Is the upgrade clear on mobile?"
+melitra ask --website example.org "What should I change first?" --preview-only
+```
+
+The optional flag selects one page explicitly. The hosted service opens it in a signed-out browser and uses a screenshot and page excerpt for the review. You can also paste a domain into WebDevMulti or name a URL in a review question. Preview shows what the CLI would send and costs zero credits.
+
 ### Attach a change or project files
 
 ```sh
