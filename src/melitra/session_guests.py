@@ -1,4 +1,5 @@
 """Resolve and consult invited coding assistants and published template Multis."""
+import os
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
@@ -7,6 +8,9 @@ from .discovery import InstalledMulti, installed_multis, select_multi
 from .events import InputRequired
 
 HOST_NAMES = {"claude": "Claude Code", "codex": "Codex"}
+# Guests still load the user's own host configuration, including a hook from
+# melitra connect. Mark guest turns so that hook stays out of the conversation.
+GUEST_ENV = "MELITRA_SESSION_GUEST"
 
 
 def participant(name):
@@ -40,7 +44,8 @@ def reply(guest, payload):
                     "Do not use tools or read project files.\n\n")
     with TemporaryDirectory(prefix="melitra-guest-") as folder:
         result = subprocess.run([executable, *options], input=instructions + payload, text=True,
-                                capture_output=True, cwd=folder, timeout=300)
+                                capture_output=True, cwd=folder, timeout=300,
+                                env={**os.environ, GUEST_ENV: "1"})
     if result.returncode or not result.stdout.strip():
         raise RuntimeError(f"{guest.name} could not reply. Check its CLI sign-in and usage limits.")
     return result.stdout.strip()

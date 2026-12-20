@@ -80,6 +80,8 @@ async function ask(m: Member, question: string, other: string[]) {
           ];
     const reply = spawnSync(m.host!, args, {
       cwd,
+      // A user-wide hook from melitra connect must not re-share guest turns.
+      env: { ...process.env, MELITRA_SESSION_GUEST: "1" },
       encoding: "utf8",
       timeout: 300000,
       input:

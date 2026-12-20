@@ -1,6 +1,7 @@
 """Prompt hooks contribute advice. All project tools stay with the coding host."""
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -15,6 +16,7 @@ from .events import InputRequired, listener
 from .participation import agent_prompt, decide
 from .multiplayer import run_board
 from .response_style import style_prompt
+from .session_guests import GUEST_ENV
 from .settings import effective_settings
 
 HOSTS = {"codex": "Codex", "claude": "Claude Code"}
@@ -182,7 +184,10 @@ def hook_command(args):
     # Hook failures must never block the user's own turn or expose exception bodies.
     try:
         payload = sys.stdin.buffer.read(1024 * 1024 + 1)
-        if len(payload) > 1024 * 1024:
+        if os.environ.get(GUEST_ENV):
+            # A Melitra session already shares this turn with its invited participants.
+            result = {}
+        elif len(payload) > 1024 * 1024:
             result = {"systemMessage": "Melitra skipped an oversized host event."}
         elif getattr(args, "session_review", None):
             from .coding_session import session_review
