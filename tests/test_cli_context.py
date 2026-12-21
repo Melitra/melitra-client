@@ -125,3 +125,19 @@ def test_cli_preview_events_and_file_request(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["response"] == "Looks good."
     request.assert_called_once()
     assert "print(42)\n\n[Melitra response guide" in request.call_args.args[1]["prompt"]
+
+
+def test_website_preview_and_template_use_share_explicit_field(prepare, monkeypatch, capsys):
+    from melitra import hosted_templates
+
+    site = "https://example.org/plans"
+    assert prepare("Which one?", "--website", site, "--json", "--preview-only")[0]
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["website_url"] == site and preview["cost"] == 0
+    send = Mock(return_value={"answer": "Reviewed"})
+    monkeypatch.setattr(hosted_templates, "api", send)
+    monkeypatch.setattr(hosted_templates, "published_templates", lambda: [{"id": "skill_" + "a"*32, "name": "WebDevMulti"}])
+    monkeypatch.setattr(sys, "argv", ["melitra", "templates", "WebDevMulti", "--website", site, "give me feedback on melitra.com", "--json"])
+    cli.main()
+    assert send.call_args.args[1]["website_url"] == site
+    assert send.call_args.args[1]["published_template_only"]

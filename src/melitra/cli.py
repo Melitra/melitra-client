@@ -228,7 +228,7 @@ def ask_command(args):
     status(f"Asking {amp.name}")
     status(f"Standalone · On request only · Folder {str(Path.cwd())!r}")
     status("The hosted Multi receives your input. Project files are never read automatically.")
-    run_ask(amp.identifier, args.prompt, read_stdin=args.read_stdin)
+    run_ask(amp.identifier, args.prompt, read_stdin=args.read_stdin, website=args.website)
 
 
 def use(args):
@@ -307,14 +307,17 @@ def script(args):
 def main():
     argv = sys.argv[1:]
     parser, sub = build_parser(argv)
-    args = parser.parse_args(argv)
-    if args.command == "templates":
+    if argv[:1] == ["templates"]:
+        args = sub.choices["templates"].parse_intermixed_args(argv[1:])
         from .hosted_templates import command
         try:
-            command(args.name, args.prompt, args.json)
+            if args.website is not None and (not args.name or not args.website.strip()):
+                raise ValueError("Supply a template name and a website URL.")
+            command(args.name, args.prompt or ("Review this website." if args.website else None), args.json, **({"website": args.website} if args.website else {}))
         except (OSError, ValueError, RuntimeError) as error:
             parser.exit(1, f"{error}\n")
         return
+    args = parser.parse_args(argv)
     if args.command == "build" and args.snapshot is not None:
         if (
             args.step not in ("sources", "vibe")
@@ -327,6 +330,8 @@ def main():
         if args.step == "vibe" and not (args.json or args.events):
             parser.error("Use --json or --events and --prompt for a snapshot Vibe check.")
     if args.command == "ask":
+        if args.website and args.prompt is None and not args.read_stdin:
+            args.prompt = "Review this website."
         if args.board is not None and args.name is not None:
             parser.error("Use --multiplayer separately from --multi.")
         if args.board is None and (args.synthesize is not None or args.max_credits):

@@ -172,7 +172,7 @@ def build_step(step, name, **options):
 
 def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
         prompt=None, max_credits=0, plugin=None, export=None, pr=None, commit=None, preview_only=False,
-        amp_name=None, multi_name=None, read_stdin=False, board=None, synthesize=None, snapshot=None):
+        amp_name=None, multi_name=None, read_stdin=False, board=None, synthesize=None, snapshot=None, website=None):
     """Return a JSON-compatible result. Deliver lifecycle events to on_event(dict)."""
     if multi_name is not None:
         if amp_name is not None:
@@ -193,6 +193,8 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
             raise ValueError("Use snapshot with build sources or vibe and no other inputs.")
         if synthesize is not None and board is None:
             raise ValueError("Synthesis requires a multiplayer session.")
+        if website and (command != "ask" or board is not None):
+            raise ValueError("Use --website with a single Multi ask.")
         if board is not None:
             if command != "ask" or name is not None:
                 raise ValueError("Use --multiplayer with ask and omit --multi.")
@@ -204,7 +206,7 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
 
             selector = name if name is not None else effective_settings(Path.cwd()).amp
             amp = select_multi(selector, interactive=False)
-            result = run_ask(amp.identifier, prompt, as_json=True, read_stdin=read_stdin)
+            result = run_ask(amp.identifier, prompt, as_json=True, read_stdin=read_stdin, **({"website": website} if website else {}))
         elif command == "list":
             installations = installed_multis()
             entries = []

@@ -16,6 +16,7 @@ def register_context(parser):
     parser.add_argument("--file", metavar="PATH", type=Path, action="append",
                         help="Attach a UTF-8 text file. Repeat for more files.")
     source = parser.add_mutually_exclusive_group()
+    source.add_argument("--website", metavar="URL", help="Have the hosted Multi inspect a public website")
     source.add_argument("--pr", metavar="URL", help="Attach the current patch for a GitHub pull request")
     source.add_argument("--commit", metavar="URL", help="Attach the patch for a GitHub commit")
     source.add_argument("--diff", action="store_true",
@@ -101,8 +102,13 @@ def _prepare(args):
     commit = options.pop("commit", None)
     diff = options.pop("diff", False)
     preview = options.pop("preview_only", False)
-    has_source = bool(files) or pr is not None or commit is not None or diff
-    if args.prompt and not (snapshot or pr or commit or getattr(args, "resume", None)):
+    website = options.get("website")
+    if website is not None and not website.strip():
+        raise ValueError("Supply a website URL.")
+    if website and getattr(args, "board", None):
+        raise ValueError("Use --website with a single Multi.")
+    has_source = bool(files) or bool(website) or pr is not None or commit is not None or diff
+    if args.prompt and not (website or snapshot or pr or commit or getattr(args, "resume", None)):
         args.prompt = chat_links.attach(args.prompt)
     if snapshot is not None:
         if has_source or args.read_stdin or getattr(args, "resume", None) is not None:
@@ -141,11 +147,13 @@ def _prepare(args):
     question = args.prompt if has_source else session._one_shot(args.prompt, args.read_stdin)
     payload = style_prompt(question)
     if args.json or args.events:
-        print(json.dumps({"prompt": payload, "cost": 0}))
+        print(json.dumps({"prompt": payload, "cost": 0, **({"website_url": website} if website else {})}))
     else:
         status("Local preview · 0 credits · Nothing sent to the Multi")
         if sys.stdout.isatty():
             # Avoid letting a patch execute terminal control sequences.
             payload = "".join(c if c.isprintable() or c in "\n\t" else ascii(c)[1:-1] for c in payload)
+        if website:
+            print("Website: " + ascii(website))
         print(payload)
     return True

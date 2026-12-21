@@ -2,6 +2,12 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## Python 1.3.3 and npm 1.0.1
+
+- Ask WebDevMulti to review a public website with `melitra templates WebDevMulti --website melitra.com "Review the homepage"`. Both CLIs also accept a website in the question. Thank you to @tara-raj for this change. [#22](https://github.com/Melitra/melitra-client/pull/22)
+- Session guests can take their turn without a second reply from the user-wide hook. Thank you to @ermias19 for this change. [#19](https://github.com/Melitra/melitra-client/pull/19)
+- The npm CLI checks installed hooks before sharing guest turns, including when an older Python hook is installed. Thank you to @tara-raj for this change. [#21](https://github.com/Melitra/melitra-client/pull/21)
+
 ## 1.3.2
 
 - Server-side CLI diagnostics are enabled by default. Run `melitra settings diagnostics off` to opt out on this device.

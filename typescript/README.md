@@ -71,7 +71,7 @@ npm test
 npm pack
 ```
 
-Install the resulting archive into a separate Node project with `npm install /path/to/melitra-1.0.0.tgz`. The archive includes compiled JavaScript, the CLI, and the SDK declarations. Publication to the public registry is a separate release action.
+Install the resulting archive into a separate Node project with `npm install /path/to/melitra-1.0.1.tgz`. The archive includes compiled JavaScript, the CLI, and the SDK declarations. Publication to the public registry is a separate release action.
 
 When inviting Claude Code or Codex, the npm client checks the user-wide hook
 installed by the Python CLI. If the invitation reports an older registration,
