@@ -93,7 +93,7 @@ def reply_parts(answer, display=False):
             elif marker[1].startswith(fence):
                 fence = ""
         heading = None if fence else re.match(
-            r"^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*|__)?(Why(?: it matters)?|How(?: to (?:fix|implement)(?: it)?)?|Next steps?)(?:\*\*|__)?"
+            r"^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*|__)?(Why(?: it matters)?|How(?: to (?:fix|implement)(?: it)?)?|Next steps?)(?:\s+(?:this|for|to)\s+[A-Za-z][\w ]{0,24}?|\s+(?:today|now))?(?:\*\*|__)?"
             r"(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$", content, re.I)
         if display and not heading and not fence:
             heading = re.match(r"^\s*(?:#{1,6}\s+)?(?:\*\*|__)?(Questions for you|Design questions|Supporting notes|What I can infer from the case file)(?:\*\*|__)?[:：]?\s*$", content, re.I)
@@ -117,12 +117,13 @@ def reply_parts(answer, display=False):
     if lines or label:
         parts.append({"label": label, "body": "\n".join(lines).strip()})
     if display:
-        parts.sort(key=lambda p: {"Next steps": 0, "Questions for you": 1}.get(p["label"], 2))
+        # The feedback reads first, then open questions, supporting notes and Next steps last.
+        parts.sort(key=lambda p: {"Questions for you": 1, "Supporting notes": 2, "Next steps": 3}.get(p["label"], 0))
     steps = [p["body"] for p in parts if p["label"] == "Next steps"]
     if display and steps:
         body = "\n".join(step if re.search(r"^\s*(?:[-*+]\s|\d+[.)]\s|~~~|`{3})", step, re.M)
                          else re.sub(r"^(\S.*)", r"- \1", step, flags=re.M) for step in steps)
-        return [{"label":"Next steps","body":body}, *[p for p in parts if p["label"] != "Next steps"]]
+        return [*[p for p in parts if p["label"] != "Next steps"], {"label":"Next steps","body":body}]
     return parts
 
 
@@ -138,6 +139,7 @@ def show_reply(answer):
     opened = set()
     while True:
         columns, rows = shutil.get_terminal_size()
+        divider = "─" * max(2, min(48, columns - 1))
         blocks = []
         index = 0
         for part in parts:
@@ -156,7 +158,8 @@ def show_reply(answer):
         if not labels:
             return
         try:
-            key = input(controls).strip().lower()
+            # A divider sets the controls apart from the reply, so they read as instructions.
+            key = input("\n" + divider + "\n" + controls).strip().lower()
         except (EOFError, KeyboardInterrupt):
             print()
             return
@@ -166,7 +169,7 @@ def show_reply(answer):
             if key in (str(i), label.lower(), label[0].lower()):
                 opened.symmetric_difference_update([i])
                 break
-        plain = re.sub(r"\x1b\[\d+m", "", frame) + "\n" + controls + key
+        plain = re.sub(r"\x1b\[\d+m", "", frame) + "\n\n" + divider + "\n" + controls + key
         width = max(1, columns)
         count = sum(max(1, (cell_len(line) + width - 1) // width) for line in plain.split("\n"))
         if count < rows:

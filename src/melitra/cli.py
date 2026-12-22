@@ -418,6 +418,8 @@ def main():
     if args.command == "project":
         try:
             return project_wizard(args.location, args.preview_only)
+        except KeyboardInterrupt:
+            parser.exit(130, "\nStopped.\n")
         except (ValueError, OSError) as error:
             parser.exit(1, f"{error}\n")
     if args.command == "build" and args.snapshot is not None:

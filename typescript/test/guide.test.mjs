@@ -71,6 +71,7 @@ for (const host of ["codex", "claude"])
           NO_COLOR: "1",
           TERM: "xterm",
           HOST_LOG: hostLog,
+          MELITRA_SUMMARIZE: "0",
           NODE_OPTIONS: "--import=" + mock,
           PATH: home + ":" + process.env.PATH,
         },
@@ -85,10 +86,11 @@ for (const host of ["codex", "claude"])
         ...(host === "claude" ? [["Paste or drop a local project folder", "missing"],
           ["Could not open a Git checkout there.", '"another repo"']] : []),
         ["Choose a Multi [1]: ", web ? "2" : "1"],
-        ["Find sources with [3]: ", "3"],
+        ["What to review", ""],
+        ["Find sources with [", "3"],
         ["(suggested)", "1"],
         ...(web ? [
-          ["Which visual asset", "s"], ["Which designer chat", "s"],
+          ["Which visual asset", "s"], ["Optional: anything that explains why", "s"],
         ] : [
           ["Which guide explains how to build", "s"],
           ["Which instructions should coding", "s"],
@@ -102,6 +104,8 @@ for (const host of ["codex", "claude"])
         ["Send these sources for feedback using one credit?", "y"],
         ["Choose a participant [3]", host === "codex" ? "2" : "1"],
         ["Proceed with implementation? [y/N]", "y"],
+        ["Put the changes on a new branch, multi/review-the-readme?", ""],
+        ["share short code excerpts with", "y"],
         ...(web ? [["No running project page found", "s"]] : []),
       ];
       function chunk(data) {
@@ -121,8 +125,8 @@ for (const host of ["codex", "claude"])
         /1  Getting started\s+2  Ask a Multi\s+3  Use Multi with my project\s+4  Multiplayer session with Multis and coding assistants/,
       );
       assert(
-        transcript.indexOf("Including the first") >= 0 &&
-          transcript.indexOf("Including the first") <
+        transcript.indexOf(" shortened: ") >= 0 &&
+          transcript.indexOf(" shortened: ") <
             transcript.indexOf("Send these sources for feedback"),
       );
       assert.match(transcript, /─{99}/);
@@ -148,6 +152,9 @@ for (const host of ["codex", "claude"])
       assert.equal(args.at(-2), "--");
       assert.match(args.at(-1), /Use the project README/);
       assert.match(args.at(-1), /implement the applicable changes/);
+      assert.match(args.at(-1), /If the feedback has nothing to implement, say so/);
+      assert.match(args.at(-1), /last 2,500 characters of each reply/);
+      assert.match(transcript, /Changes will go on branch /);
     },
   );
 test("team review claims each paid turn once and respects participation off", async (t) => {

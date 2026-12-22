@@ -183,7 +183,7 @@ def test_first_run_reviews_project_before_handoff(invoke, monkeypatch, host_choi
     wizard = Mock(return_value=review)
     monkeypatch.setattr(cli, "project_wizard", wizard)
     folder_choice = "p" if host == "claude" else ""
-    result = command(stdin=f"\n{folder_choice}\n{host_choice}\ny\n", tty=True)
+    result = command(stdin=f"\n{folder_choice}\n{host_choice}\ny\n\n\n", tty=True)
     wizard.assert_called_once_with(guided=True, choose_folder=bool(folder_choice))
     assert str(cli.Path.cwd()) in result.out
     api.assert_not_called()
@@ -360,3 +360,4 @@ def test_amplie_uses_warm_terminal_palette(monkeypatch, term, depth, expected):
     assert all(code in art for code in expected)
     if not depth:
         assert "38;2;" not in art and "48;2;" not in art
+

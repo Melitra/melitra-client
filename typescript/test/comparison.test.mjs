@@ -87,6 +87,10 @@ test("an existing report opens without capturing again", { skip: process.platfor
   wizard.finishComparison({ pages: ["http://127.0.0.1:9/"], directory: dir, report });
   assert.equal(readFileSync(marker, "utf8").trim(), report);
   assert.ok(!existsSync(join(dir, "after-0-desktop.webp")));
+  // Once opened, exiting the assistant points to the report instead of opening a second tab.
+  rmSync(marker);
+  wizard.finishComparison({ pages: ["http://127.0.0.1:9/"], directory: dir, report });
+  assert.ok(!existsSync(marker));
 });
 
 const chrome = [

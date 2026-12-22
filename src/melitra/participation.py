@@ -92,7 +92,9 @@ def agent_prompt(prompt: str, host: str, mode: str, *, multiplayer=False) -> str
         if multiplayer else "Give one concise, actionable suggestion or flag a concrete risk."
     )
     instruction = (
-        f"Advise the coding agent in {host} ({mode} mode). {format_request} "
+        f"Advise on the user's project in a {host} session ({mode} mode). {format_request} "
+        "The user and the coding agent both read your reply. Focus on the project: what to change, check or decide next. "
+        "Comment on the coding agent's process only when it puts the project at risk. "
         "Advice only. Do not run commands, make edits, "
         "or claim to have inspected the repository. Base your answer only on the message below. "
         "In plan mode, limit feedback to the proposed approach and open questions.\n\n"

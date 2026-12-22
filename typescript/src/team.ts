@@ -383,11 +383,11 @@ export async function sessionReview(
       )
       .join("\n");
     const prompt =
-      "Advise the coding agent in " +
+      "Advise on the user's project in a " +
       titles[host] +
-      " (" +
+      " session (" +
       (event.permission_mode === "plan" ? "plan" : "default") +
-      " mode). Reply in your own voice. Lead with a one-line recommendation, then Why, How, and Next steps. Advice only. Do not run commands, make edits, or claim to have inspected the repository. In plan mode, limit feedback to the proposed approach and open questions.\n\n" +
+      " mode). The user and the coding agent both read your reply. Focus on the project: what to change, check or decide next. Comment on the coding agent's process only when it puts the project at risk. Reply in your own voice. Lead with a one-line recommendation, then Why, How, and Next steps. Advice only. Do not run commands, make edits, or claim to have inspected the repository. In plan mode, limit feedback to the proposed approach and open questions.\n\n" +
       [...transcript].slice(-11400).join("");
     const replies: { name: string; answer: string }[] = [],
       missed: string[] = [];

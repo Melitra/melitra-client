@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { promptReader, type InputFrame } from "./prompt.js";
 import { session } from "./session.js";
@@ -14,7 +15,32 @@ type Review = {
   feedback: string;
   task: string;
   comparePage?: boolean;
+  pages?: string[];
 };
+
+// The Multi sees only the end of each assistant reply, so shared code must be short.
+export const shareCode = (multi: string) =>
+  "\nYour replies are shared with " + multi + ", which sees only the last 2,500 characters of each reply. " +
+  "When " + multi + " asks to see project code, end your reply with the most relevant excerpts and their file paths, " +
+  "within that limit. Never share secrets, credentials or environment files.";
+
+// Offer a new branch so the Multi's changes stay apart from work already on the current one.
+export async function offerBranch(goal: string, ask: Ask) {
+  const git = (...args: string[]) => spawnSync("git", args, { encoding: "utf8" });
+  const current = git("branch", "--show-current");
+  const branch = current.status === 0 ? current.stdout.trim() : "";
+  if (!branch) return;
+  const pending = git("status", "--porcelain").stdout.split("\n").filter(Boolean).length;
+  console.log("Changes will go on branch " + branch +
+    (pending ? ", which has " + pending + " uncommitted file" + (pending === 1 ? "" : "s") : "") + ".");
+  const name = "multi/" + (goal.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "review");
+  const question = "Put the changes on a new branch, " + name + "? [y/N] ";
+  if (!/^y(es)?$/i.test((await ask(question, { hint: question.trim(), footer: "y new branch · Enter stay" })).trim())) return;
+  const result = git("switch", "-c", name);
+  console.log(result.status === 0
+    ? "Switched to " + name + "." + (pending ? " Uncommitted files came along." : "")
+    : "Could not create the branch: " + ((result.stderr || "").trim() || name));
+}
 
 export async function projectWizard(location?: string, preview = false) {
   const review = await wizard.main(location, preview, [
@@ -83,16 +109,21 @@ export async function continueReview(
       const consent = (await ask("Proceed with implementation? [y/N] ", { hint: "Proceed with implementation? [y/N]", footer: "y start · Enter decline · /menu" })).trim();
       if (consent === "/menu") return consent;
       if (/^y(es)?$/i.test(consent)) {
+        await offerBranch(review.question, ask);
+        let task = review.task;
+        const share = "Let " + assistant + " share short code excerpts with " + label(multi.name) + " when asked? [y/N] ";
+        if (/^y(es)?$/i.test((await ask(share, { hint: share.trim(), footer: "y share · Enter keep code private" })).trim()))
+          task += shareCode(multi.name);
         let comparison;
         if (review.comparePage) {
-          comparison = await wizard.comparisonSetup(review.cwd, ask);
+          comparison = await wizard.comparisonSetup(review.cwd, ask, review.pages ?? []);
           if (comparison === "/menu") return "/menu";
           if (comparison) console.log("The assistant will link the finished comparison in its reply.");
         }
         const started = await launchTeam(
           host,
           [multi],
-          review.task + (comparison?.handoff ?? ""),
+          task + (comparison?.handoff ?? ""),
           guided,
           close,
         );

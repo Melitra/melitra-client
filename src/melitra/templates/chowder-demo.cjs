@@ -56,7 +56,7 @@ async function run() {
     const sources = [
       ["Design system", "chowder-style-guide.pdf"],
       ["Icons, images and logos", "assets/chowder-bowl.svg"],
-      ["Designer conversations", "docs/ux-design-chat.md"],
+      ["Design decisions", "docs/ux-design-chat.md"],
     ];
     for (const [i, [title, file]] of sources.entries()) {
       screen("◆ SOURCE " + (i + 1) + "/3 · " + title.toUpperCase());

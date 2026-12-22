@@ -46,7 +46,7 @@ export function replyParts(answer: string, display = false) {
     const heading =
       !fence &&
       content.match(
-        /^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*|__)?(Why(?: it matters)?|How(?: to (?:fix|implement)(?: it)?)?|Next steps?)(?:\*\*|__)?(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$/i,
+        /^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*|__)?(Why(?: it matters)?|How(?: to (?:fix|implement)(?: it)?)?|Next steps?)(?:\s+(?:this|for|to)\s+[A-Za-z][\w ]{0,24}?|\s+(?:today|now))?(?:\*\*|__)?(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$/i,
       );
     const extra = display && !fence && content.match(
       /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?(Questions for you|Design questions|Supporting notes|What I can infer from the case file)(?:\*\*|__)?[:：]?\s*$/i,
@@ -81,8 +81,10 @@ export function replyParts(answer: string, display = false) {
   if (!display) return parts;
   const steps = parts.filter((p) => p.label === "Next steps");
   const questions = parts.filter((p) => p.label === "Questions for you");
-  const notes = parts.filter((p) => p.label !== "Questions for you" && p.label !== "Next steps");
-  if (!steps.length) return [...questions, ...notes];
+  const supporting = parts.filter((p) => p.label === "Supporting notes");
+  const notes = parts.filter((p) => !["Questions for you", "Next steps", "Supporting notes"].includes(p.label ?? ""));
+  // The feedback reads first, then open questions, supporting notes and Next steps last.
+  if (!steps.length) return [...notes, ...questions, ...supporting];
   const list = steps
     .map((p) =>
       /^\s*(?:[-*+]\s|\d+[.)]\s|~~~|`{3})/m.test(p.body)
@@ -91,8 +93,8 @@ export function replyParts(answer: string, display = false) {
     )
     .join("\n");
   return [
+    ...notes, ...questions, ...supporting,
     { label: "Next steps", body: list },
-    ...questions, ...notes,
   ];
 }
 
@@ -190,6 +192,9 @@ export async function showReply(
         .join("\n\n");
       stdout.write(body + "\n");
       if (!sections.length || !question) break;
+      // A divider sets the controls apart from the reply, so they read as instructions.
+      const divider = "─".repeat(Math.max(2, Math.min(48, (stdout.columns || 80) - 1)));
+      stdout.write("\n" + divider + "\n");
       const key = (await question(controls)).trim().toLowerCase();
       if (!key || key === "q") break;
       const index = sections.findIndex((s, i) =>
@@ -206,7 +211,7 @@ export async function showReply(
       // Replace the previous reply in place when it fits in the viewport.
       // Longer replies remain accessible in terminal scrollback.
       const cols = Math.max(1, stdout.columns || 80);
-      const lines = (stripVTControlCharacters(body) + "\n" + controls + key)
+      const lines = (stripVTControlCharacters(body) + "\n\n" + divider + "\n" + controls + key)
         .split("\n")
         .reduce(
           (sum, line) => sum + Math.max(1, Math.ceil([...line].length / cols)),

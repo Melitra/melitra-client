@@ -177,7 +177,7 @@ def test_two_assistants_cannot_join_together_or_in_separate_invites():
 @pytest.mark.parametrize("consent", ["", "n", "y"])
 def test_assistant_choice_never_falls_through_to_multi_chat(monkeypatch, tmp_path, consent):
     from melitra import session
-    prompts = iter(["2", consent])
+    prompts = iter(["2", consent, ""])
     monkeypatch.setattr(coding_session.ui, "prompt", lambda _: next(prompts))
     launch = Mock(return_value=False)
     chat = Mock()
@@ -192,3 +192,38 @@ def test_assistant_choice_never_falls_through_to_multi_chat(monkeypatch, tmp_pat
     else:
         launch.assert_not_called()
     chat.assert_not_called()
+
+
+@pytest.mark.parametrize("error, message", [
+    (KeyboardInterrupt(), "Comparison skipped. Report: file://"),
+    (coding_session.subprocess.CalledProcessError(1, "node"), "Comparison could not be created."),
+])
+def test_ctrl_c_or_failed_capture_after_the_assistant_skips_the_comparison(monkeypatch, tmp_path, capsys, error, message):
+    (tmp_path / "comparison.html").write_text("<p>report</p>")
+    def run(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(coding_session.subprocess, "run", run)
+    coding_session.finish_comparison(Path("wizard.cjs"), tmp_path / "data.json", {"directory": str(tmp_path)})
+    assert message in capsys.readouterr().out
+
+
+def test_implementation_offers_a_new_branch_and_shares_code_only_when_allowed(monkeypatch, tmp_path, capsys):
+    from melitra import session
+    run = coding_session.subprocess.run
+    run(["git", "init", "-q", "-b", "docs-work", str(tmp_path)], check=True)
+    (tmp_path / "notes.md").write_text("draft")
+    prompts = iter(["1", "y", "y", "y"])
+    monkeypatch.setattr(coding_session.ui, "prompt", lambda _: next(prompts))
+    launch = Mock(return_value=False)
+    monkeypatch.setattr(coding_session, "launch", launch)
+    monkeypatch.setattr(session, "run_session", Mock())
+    review = {"cwd": str(tmp_path), "reviewer":{"revision_id":"skill_"+"a"*32,"kind":"owned","name":"WebDevMulti"},
+              "feedback":"Fix the link.", "question":"Review the landing page!", "task":"Implement it."}
+    coding_session.continue_review(review, display=False)
+    out = capsys.readouterr().out
+    assert "Changes will go on branch docs-work, which has 1 uncommitted file." in out
+    assert "Switched to multi/review-the-landing-page. Uncommitted files came along." in out
+    branch = run(["git", "branch", "--show-current"], cwd=tmp_path, capture_output=True, text=True).stdout
+    assert branch.strip() == "multi/review-the-landing-page"
+    task = launch.call_args.args[2]
+    assert task.startswith("Implement it.") and "last 2,500 characters" in task and "WebDevMulti asks" in task

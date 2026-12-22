@@ -121,22 +121,31 @@ def continue_review(review, *, guided=False, display=True):
             consent = "Proceed with implementation? [y/N]"
             answer = ui.framed_choice(consent, "y start · Enter decline · /menu")
             if ui.guide_answer(answer).lower() in ("y", "yes"):
+                offer_branch(review["question"])
+                task = review["task"]
+                share = (f"Let {HOSTS[host]} share short code excerpts with {reviewer['name']} when asked? [y/N]")
+                if ui.guide_answer(ui.framed_choice(share, "y share · Enter keep code private")).lower() in ("y", "yes"):
+                    task += SHARE_CODE.format(multi=reviewer["name"])
                 comparison = None
                 script = Path(__file__).parent / "templates" / "project-wizard.cjs"
                 with TemporaryDirectory() as folder:
                     data = Path(folder) / "comparison.json"
                     if review.get("comparePage"):
-                        subprocess.run(["node", str(script), str(Path.cwd()), "auto-baseline", str(data)], check=True)
+                        try:
+                            subprocess.run(["node", str(script), str(Path.cwd()), "auto-baseline", str(data)], check=True,
+                                           env={**os.environ, "MELITRA_COMPARE_PAGES": json.dumps(review.get("pages") or [])})
+                        except subprocess.CalledProcessError:
+                            print("Comparison skipped. The assistant will still make the changes.")
                         if data.exists():
                             comparison = json.loads(data.read_text())
                             if comparison == "/menu":
                                 raise ui.OpenMenu
                             print("The assistant will link the finished comparison in its reply.")
-                    task = review["task"] + (comparison["handoff"] if comparison else "")
+                    task += comparison["handoff"] if comparison else ""
                     started = launch(host, team, task, guided=guided, implement=True)
                     if started and comparison:
                         data.write_text(json.dumps({"comparison": comparison}))
-                        subprocess.run(["node", str(script), str(data), "compare"], check=True)
+                        finish_comparison(script, data, comparison)
             return
         amp = InstalledMulti("template/" + reviewer["revision_id"], reviewer["name"],
                              published_template_only=reviewer["kind"] != "owned")
@@ -144,6 +153,47 @@ def continue_review(review, *, guided=False, display=True):
                                               {"role":"assistant", "content":review["feedback"]}])
     finally:
         os.chdir(original)
+
+
+# The Multi sees only the end of each assistant reply, so shared code must be short.
+SHARE_CODE = ("\nYour replies are shared with {multi}, which sees only the last 2,500 characters of each reply. "
+              "When {multi} asks to see project code, end your reply with the most relevant excerpts and their file paths, "
+              "within that limit. Never share secrets, credentials or environment files.")
+
+
+def offer_branch(goal):
+    """Offer a new branch so the Multi's changes stay apart from work already on the current one."""
+    def git(*args):
+        return subprocess.run(["git", *args], capture_output=True, text=True)
+    try:
+        current = git("branch", "--show-current")
+    except OSError:
+        return
+    if current.returncode or not current.stdout.strip():
+        return
+    pending = len(git("status", "--porcelain").stdout.splitlines())
+    print(f"Changes will go on branch {current.stdout.strip()}" +
+          (f", which has {pending} uncommitted file{'s' if pending != 1 else ''}" if pending else "") + ".")
+    name = "multi/" + (re.sub(r"[^a-z0-9]+", "-", goal.lower()).strip("-")[:40].strip("-") or "review")
+    answer = ui.framed_choice(f"Put the changes on a new branch, {name}? [y/N]", "y new branch · Enter stay")
+    if ui.guide_answer(answer).lower() not in ("y", "yes"):
+        return
+    result = git("switch", "-c", name)
+    if result.returncode:
+        print("Could not create the branch: " + (result.stderr.strip() or name))
+    else:
+        print(f"Switched to {name}." + (" Uncommitted files came along." if pending else ""))
+
+
+def finish_comparison(script, data, comparison):
+    """Open or build the report after the assistant exits; Ctrl+C or a failed capture skips it quietly."""
+    report = Path(comparison.get("report") or Path(comparison["directory"]) / "comparison.html")
+    try:
+        subprocess.run(["node", str(script), str(data), "compare"], check=True)
+    except KeyboardInterrupt:
+        print("\nComparison skipped." + (f" Report: {report.as_uri()}" if report.exists() else ""))
+    except subprocess.CalledProcessError:
+        print("Comparison could not be created. Before screenshots: " + comparison["directory"])
 
 
 def launch(host, team, suggestion, *, guided=False, implement=False):

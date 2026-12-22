@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import wizardModule from "../dist/project-wizard.cjs";
@@ -49,9 +49,11 @@ test("project selection previews offline and sends only confirmed files to the c
     });
     assert.deepEqual(input, []);
   };
-  await run(["1", "1", "1", "1", "1", "s"], true);
+  await run(["1", "", "1", "1", "1", "1", "s"], true);
   await run([
     "2",
+    "",
+    "3",
     "https://example.org/design",
     "1",
     "1",
@@ -61,6 +63,8 @@ test("project selection previews offline and sends only confirmed files to the c
   assert.throws(() => readFileSync(log), { code: "ENOENT" });
   await run([
     "2",
+    "",
+    "3",
     "https://example.org/design",
     join(root, "assets/brand logo.svg").replaceAll(" ", "\\ "),
     "'" + join(root, "UX design-chat.txt") + "'",
@@ -127,7 +131,8 @@ test("starts from the enclosing checkout and explains how to get one outside Git
     },
   });
   assert.match(prompts[0], /Choose a Multi/);
-  assert.match(prompts[1], /Enter = 1, s = skip/);
+  assert.match(prompts[1], /What to review/);
+  assert.match(prompts[2], /Enter = 1, s = skip/);
 });
 
 test("developer reviews and builds preview a local commit and attach its summary after consent", async (t) => {
@@ -162,14 +167,14 @@ test("developer reviews and builds preview a local commit and attach its summary
       } });
     assert.deepEqual(entries, []);
   };
-  await run(["1","s","s","s","1","1","Review this incident","n"]);
+  await run(["1","","3","s","s","s","1","1","Review this incident","n"]);
   assert(lines.some(l => l.includes("timeout.md · Decision record")));
   assert(lines.some(l => l.includes("outage.md · Incident review")));
-  await run(["4","My Multi","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","n"]);
+  await run(["4","My Multi","","3","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","n"]);
   assert(lines.some(l => l.includes("Could not preview that commit locally")));
   assert(lines.some(l => l.includes("Bound retries after an outage") && l.includes("outage.md")));
   assert.throws(() => readFileSync(log), {code:"ENOENT"});
-  await run(["4","My Multi","s","s","s","s",sha,"Review it","y"]);
+  await run(["4","My Multi","","3","s","s","s","s",sha,"Review it","y"]);
   await run(["3","New Multi","s","s","s","s",sha,"y"]);
   const calls = readFileSync(log,"utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(calls.map(c => c.args[0]), ["templates","build","build"]);
@@ -203,7 +208,7 @@ else console.log(data);
   writeFileSync(client, 'require("node:fs").writeFileSync("sent.json", JSON.stringify(process.argv.slice(2))); console.log(JSON.stringify({answer:"Reviewed"}));');
   for (const [host, pick] of [["claude", "1"], ["codex", "2"]]) {
     writeFileSync(join(root, host), mock, { mode: 0o755 });
-    const answers = ["1", pick, "Review my design", "2", "new.md", "", "y"];
+    const answers = ["1", "", pick, "Review my design", "2", "new.md", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(answers.length, prompt); return answers.shift(); }});
     const sent = JSON.parse(readFileSync(join(root, "sent.json")));
@@ -214,13 +219,13 @@ else console.log(data);
     const webRows = [
       {path: "theme.css", reason: "Design system · checkout spacing"},
       {path: "logo.svg", reason: "Icons, images and logos · checkout header"},
-      {path: "handoff.md", reason: "Designer conversations · mobile header decision"},
+      {path: "handoff.md", reason: "Design decisions · mobile header decision"},
     ];
     for (const {path} of webRows) writeFileSync(join(root, path), path);
     writeFileSync(join(root, host), mock.replace(JSON.stringify(JSON.stringify(rows)), JSON.stringify(JSON.stringify(webRows)))
       .replace('!args.at(-1).includes("Review my design")',
-        '!["Review checkout", "Design system:", "Icons, images and logos:", "Designer conversations:"].every(term => args.at(-1).includes(term))'));
-    const webAnswers = ["2", pick, "Review checkout", "2", "", "y"];
+        '!["Review checkout", "The user wants this reviewed: checkout.", "Design system:", "Icons, images and logos:", "Design decisions:"].every(term => args.at(-1).includes(term))'));
+    const webAnswers = ["2", "checkout", pick, "Review checkout", "2", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(webAnswers.length, prompt); return webAnswers.shift(); }});
     const webSent = JSON.parse(readFileSync(join(root, "sent.json")));
@@ -243,7 +248,7 @@ test("a rejected PNG review preserves CSS and requires fresh consent before resu
     console.log(JSON.stringify({answer:'Reviewed'}));`);
   for (const [first, second, expectedCalls] of [["y","n",1], ["y","y",2], ["t","y",1]]) {
     writeFileSync(join(root, "calls"), "");
-    const answers = ["2", "theme.css", "logo.png", "s", "Review header", first, second];
+    const answers = ["2", "", "3", "theme.css", "logo.png", "s", "Review header", first, second];
     const review = await wizardModule.wizard({projectPath:root, cli:[process.execPath, client],
       ask: async prompt => {assert.ok(answers.length, prompt); return answers.shift();}});
     const calls = readFileSync(join(root, "calls"),"utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -257,4 +262,91 @@ test("a rejected PNG review preserves CSS and requires fresh consent before resu
     }
     assert.deepEqual(answers, []);
   }
+});
+
+test("a review without sign-in asks to sign in at the end and sends the same review", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "multi-project-signin-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  writeFileSync(join(root, "design-tokens.css"), ":root{--ink:#000}");
+  execFileSync("git", ["-C", root, "add", "."]);
+  const log = join(root, "calls.jsonl");
+  const signedIn = join(root, "signed-in");
+  const client = join(root, "client.cjs");
+  // Refuses the review until "login" runs, like a client with no saved sign-in.
+  writeFileSync(client, `const fs = require("node:fs"), args = process.argv.slice(2);
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(args) + "\\n");
+    if (args[0] === "login") { fs.writeFileSync(${JSON.stringify(signedIn)}, ""); process.exit(0); }
+    if (!fs.existsSync(${JSON.stringify(signedIn)})) { console.error("Run melitra login to resume."); process.exit(1); }
+    console.log(JSON.stringify({answer: "Use the ink token.", reviewer: {name: "WebDevMulti"}}));`);
+  const prompts = [];
+  const input = ["2", "", "3", "1", "s", "s", "Do the tokens cover the header?", "y", ""];
+  const review = await wizardModule.wizard({
+    projectPath: root,
+    cli: [process.execPath, client],
+    close() {},
+    ask: async (prompt) => {
+      prompts.push(prompt);
+      assert.ok(input.length, prompt);
+      return input.shift();
+    },
+  });
+  assert.deepEqual(input, []);
+  assert.ok(prompts.at(-1).startsWith("Press Enter to sign in"));
+  const calls = readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)[0]);
+  assert.deepEqual(calls, ["templates", "login", "templates"]);
+  assert.equal(review.feedback, "Use the ink token.");
+});
+
+test("the review target goes to the assistant, and only local links are read as pages", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "multi-target-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/tokens.css"), ":root{}");
+  execFileSync("git", ["-C", root, "add", "."]);
+  const input = ["2", "https://example.com/", "the landing page, src/tokens.css", "s", "s", "s"];
+  const lines = [];
+  t.mock.method(console, "log", (...args) => lines.push(args.join(" ")));
+  await wizardModule.wizard({ projectPath: root, preview: true, cli: ["unused"], close() {},
+    ask: async (prompt) => { assert.ok(input.length, prompt); return input.shift(); } });
+  assert.deepEqual(input, []);
+  assert.ok(lines.some((l) => l.startsWith("Use a link to your running app")));
+  assert.ok(lines.includes("✓ What to review — the landing page, src/tokens.css"));
+  assert.ok(lines.includes("  ✓ What to review · src/tokens.css"));
+});
+
+test("long sources are summarized by the assistant and questions stay under 2,000 characters", async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "multi-summary-")));
+  const originalPath = process.env.PATH;
+  t.after(() => { process.env.PATH = originalPath; rmSync(root, { recursive: true, force: true }); });
+  execFileSync("git", ["init", "-q", root]);
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/tokens.css"), ":root{--ink:#000}\n".repeat(900));
+  writeFileSync(join(root, "src/small.css"), ".a{}");
+  execFileSync("git", ["-C", root, "add", "."]);
+  // A stand-in Claude Code that records its prompt and returns a summary.
+  writeFileSync(join(root, "claude"), `#!/usr/bin/env node
+require("node:fs").writeFileSync(${JSON.stringify(join(root, "assistant.txt"))}, process.argv.at(-1));
+console.log("Tokens: --ink is #000 at src/tokens.css:1.");`, { mode: 0o755 });
+  process.env.PATH = root + delimiter + originalPath;
+  const client = join(root, "client.cjs");
+  writeFileSync(client, `const fs = require("node:fs"), args = process.argv.slice(2);
+    fs.writeFileSync(${JSON.stringify(join(root, "sent.json"))}, JSON.stringify(args.map(a => fs.existsSync(a) ? [a, fs.readFileSync(a, "utf8")] : a)));
+    console.log(JSON.stringify({answer: "Use the ink token."}));`);
+  const input = ["2", "", "3", "src/tokens.css, src/small.css", "s", "s", "x".repeat(2001), "Review http://localhost:3000/ on mobile", "Do the tokens cover the header?", "", "y"];
+  const lines = [];
+  t.mock.method(console, "log", (...args) => lines.push(args.join(" ")));
+  await wizardModule.wizard({ projectPath: root, cli: [process.execPath, client], close() {},
+    ask: async (prompt) => { assert.ok(input.length, prompt); return input.shift(); } });
+  assert.deepEqual(input, []);
+  assert.ok(lines.some((l) => l.startsWith("Keep the review question to 2,000 characters.")));
+  assert.match(readFileSync(join(root, "assistant.txt"), "utf8"), /Read only these files: src\/tokens\.css, src\/small\.css/);
+  const sent = JSON.parse(readFileSync(join(root, "sent.json"), "utf8"));
+  const files = sent.filter((a) => Array.isArray(a));
+  assert.equal(files.length, 1);
+  assert.match(files[0][1], /^Summary of src\/tokens\.css, src\/small\.css, written by Claude Code\n\nTokens: --ink/);
+  assert.match(sent[2], /condenses the checkout files above/);
+  assert.ok(lines.some((l) => l.startsWith("Remove the local link from the question.")));
+  assert.match(sent[2], /Design system: `src\/tokens\.css`, `src\/small\.css`/);
 });

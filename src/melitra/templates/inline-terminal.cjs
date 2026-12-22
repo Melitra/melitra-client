@@ -263,23 +263,26 @@ function bee(color) {
   }
   return rows;
 }
+// The bee starts at the left edge and drifts a few columns right and back,
+// so a narrow terminal never shows him stranded in the middle.
 function flight(art, cols, tick) {
   const travel = Math.min(8, Math.max(0, cols - width));
-  const left = Math.floor((cols - width - travel) / 2) +
-    Math.round(travel * (1 - Math.cos(Math.PI * tick / 24)) / 2);
+  const left = Math.round(travel * (1 - Math.cos(Math.PI * tick / 24)) / 2);
   return art.map(row => " ".repeat(left) + row);
 }
 
-async function waitForReview(name, action) {
+// "doing" replaces the default "Waiting for NAME" label, such as "Finding files with Claude Code".
+async function waitForReview(name, action, doing = "Waiting for " + name) {
   if (!stderr.isTTY || !stdout.isTTY || process.env.TERM === "dumb") return action();
   const start = Date.now();
   const art = bee(process.env.NO_COLOR === undefined);
   let tick = 0;
   const draw = () => {
     const cols = Math.max(1, (stderr.columns || 80) - 2);
-    const rows = cols >= width && stderr.rows >= art.length + 3 ? flight(art, cols, tick++) : [];
-    const label = ("Waiting for " + name + " · " + Math.floor((Date.now()-start)/1000) + "s").slice(0, cols);
-    rows.push(" ".repeat(rows.length ? Math.floor((cols - label.length) / 2) : 0) + label);
+    // One blank row above keeps the wings clear of the line before.
+    const rows = cols >= width && stderr.rows >= art.length + 4 ? ["", ...flight(art, cols, tick++)] : [];
+    const label = (doing + " · " + Math.floor((Date.now()-start)/1000) + "s").slice(0, cols);
+    rows.push(label);
     stderr.write("\r\x1b[J" + rows.join("\r\n") + (rows.length > 1 ? "\x1b[" + (rows.length-1) + "A" : "") + "\r");
   };
   draw();
