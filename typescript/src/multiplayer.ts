@@ -1,3 +1,4 @@
+import type { ReviewInput } from "./context.js";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -119,6 +120,7 @@ export async function askBoard(
   maxCredits: number,
   synthesis: string | undefined,
   onEvent?: (e: Data) => void,
+  attachment?: ReviewInput,
 ) {
   const board = key(name),
     ids = boards().get(board);
@@ -162,7 +164,7 @@ export async function askBoard(
     };
     onEvent?.({ event: "request_started", ...fields });
     try {
-      const reply = await invokeSaved(m, tokens.get(m.id)!, prompt, 450000);
+      const reply = await invokeSaved(m, tokens.get(m.id)!, prompt, 450000, undefined, stage === "answer" ? attachment : undefined);
       if (typeof reply.response !== "string" || !reply.response.trim())
         throw new Error();
       onEvent?.({ event: "request_completed", ...fields });

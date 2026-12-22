@@ -3,7 +3,7 @@ import { attachLinks, githubDiff } from "./github.js";
 import { askBoard } from "./multiplayer.js";
 import { settings } from "./settings.js";
 import { authorize, buildStep } from "./build.js";
-import { attach } from "./context.js";
+import { attach, type ReviewInput } from "./context.js";
 import { randomUUID } from "node:crypto";
 import {
   builder,
@@ -34,13 +34,13 @@ export interface RunOptions {
   plugin?: string;
   onEvent?: (event: Data) => void;
 }
-export async function templates() {
+export async function hostedMultis() {
   const catalog = record(await builder("/companion-amps"));
   if (!Array.isArray(catalog.amps))
     throw new Error("Invalid template catalog.");
   return catalog.amps
     .map(record)
-    .filter((r) => r.kind === "template" && r.published && r.available)
+    .filter((r) => r.available && (r.kind === "owned" || (r.kind === "template" && r.published)))
     .map((r) => {
       if (
         typeof r.name !== "string" ||
@@ -49,6 +49,7 @@ export async function templates() {
       )
         throw new Error("Invalid template.");
       return {
+        kind: String(r.kind),
         name: r.name,
         revision_id: r.id,
         description: r.description,
@@ -59,25 +60,33 @@ export async function templates() {
       };
     });
 }
+export async function templates() {
+  return (await hostedMultis()).filter((row) => row.kind === "template");
+}
 export async function askTemplate(
   name: string,
   question: string,
   formatted = false,
-  website?: string,
+  files?: string[],
+  websiteUrl?: string,
 ) {
-  const rows = (await templates()).filter(
+  const rows = (await hostedMultis()).filter(
     (r) =>
       r.name.toLowerCase() === name.toLowerCase() || r.revision_id === name,
   );
   if (rows.length !== 1)
     throw new Error("Choose a template from melitra templates.");
-  return invokeTemplate(rows[0], website ? question : await attachLinks(question), formatted, website);
+  const context = attach(websiteUrl ? question : await attachLinks(question), files);
+  const row = rows[0];
+  const answer = await invokeTemplate(row, context.question, formatted, context.attachment, websiteUrl);
+  return {...answer, reviewer: {name:row.name, revision_id:row.revision_id, kind:row.kind}} as Data;
 }
 export async function invokeTemplate(
   row: Awaited<ReturnType<typeof templates>>[number],
   question: string,
   formatted = false,
-  website?: string,
+  attachment?: ReviewInput,
+  websiteUrl?: string,
 ) {
   if (!question.trim() || [...question].length > 12000)
     throw new Error("Provide a question of at most 12,000 characters.");
@@ -88,8 +97,9 @@ export async function invokeTemplate(
       prompt: style(formatted ? requestSections(question) : question, question),
       request_id: uuid(),
       session_id: uuid(),
-      published_template_only: true,
-      ...(website ? { website_url: website } : {}),
+      published_template_only: row.kind !== "owned",
+      ...(websiteUrl && { website_url: websiteUrl }),
+      ...(attachment && { attachment }),
     }),
   );
 }
@@ -108,14 +118,14 @@ export async function run(
     const rows = new Map<string, Data>(
       installations().map((row) => [row.id, { ...row }]),
     );
-    for (const row of grant() ? await templates() : []) {
+    for (const row of grant() ? await hostedMultis() : []) {
       rows.set(row.revision_id, {
         ...rows.get(row.revision_id),
         name: row.name,
         revision_id: row.revision_id,
         description: row.description,
         id: row.revision_id,
-        kind: "template",
+        kind: row.kind,
         payer: "caller",
       });
     }
@@ -176,10 +186,11 @@ export async function run(
       if ([...question].length > 12000)
         throw new Error("Question and context exceed 12,000 characters.");
     }
+    let attachment: ReviewInput | undefined;
     if (options.files?.length || options.diff) {
       if (options.stdin !== undefined)
         throw new Error("Use file and diff context separately from stdin.");
-      question = attach(question, options.files, options.diff);
+      ({ question, attachment } = attach(question, options.files, options.diff));
     }
     if (options.previewOnly) {
       emit("completed", { command, step: "preview" });
@@ -194,6 +205,7 @@ export async function run(
         options.maxCredits ?? 0,
         options.synthesize,
         options.onEvent,
+        attachment,
       );
       emit("completed", { command, step: step ?? null });
       return result;
@@ -212,6 +224,7 @@ export async function run(
       style(options.formatted ? requestSections(question) : question, question),
       450000,
       options.website,
+      attachment,
     );
     if (typeof result.response !== "string" || !result.response.trim())
       throw new Error("Invalid shared response.");
@@ -220,7 +233,7 @@ export async function run(
     await authorize();
     result = record(await builder("/v1/studio/credits"));
   } else if (command === "build") {
-    result = await buildStep(step, name);
+    result = await buildStep(step, name, options.files, options.maxCredits);
   } else
     throw new Error("Unsupported command or arguments. Run melitra --help.");
   emit("completed", { command, step: step ?? null });

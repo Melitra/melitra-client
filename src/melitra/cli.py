@@ -1,6 +1,8 @@
 """Melitra terminal client."""
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from zipfile import BadZipFile
@@ -10,7 +12,7 @@ from .automation import run
 from .builder import Build, authorize, paid_plan, require_paid_plan, workspace
 from .cli_parser import INSTALL, INTRO, QUICK_START, build_parser
 from .client import PlanRequired, api, credits, login, logout, status
-from .context import prepare_context
+from .context import attach_files, prepare_context
 from .discovery import forget_multi, installed_multis, select_multi
 from .events import InputRequired
 from .feedback import submit_feedback
@@ -141,7 +143,7 @@ def intro_balance():
         status("Credit balance unavailable. Run melitra credits to check again.")
 
 
-def ask_one_multi():
+def ask_one_multi(*, signed_in=False):
     installed = installed_multis()
     if installed:
         print("  1. Browse pre-built Multis")
@@ -157,7 +159,8 @@ def ask_one_multi():
                 if question:
                     run_ask(selected.identifier, question)
                 return
-    authorize("login")
+    if not signed_in:
+        authorize("login")
     if ask_from_catalog(published_templates()):
         intro_balance()
 
@@ -170,44 +173,57 @@ def open_assistant():
 def interactive_menu(*, guide=False, signed_in=False, in_session=False):
     while True:
         try:
+            saved = (client.ROOT / "builder-token").is_file()
+            screen = "Getting started" if guide else "Main menu"
+            session_banner(screen + " · " + ("Saved sign-in" if saved else "Sign-in needed"))
             if guide:
                 guide = False
-                session_banner("Getting started")
                 if not signed_in:
                     ui.intro_progress(0)
-                    if not (client.ROOT / "builder-token").is_file():
+                    if not saved:
                         status("Sign-in opens in your browser.")
                         while True:
-                            answer = ui.guide_answer(ui.prompt("Press Enter to sign in, /menu for options, or q to quit: "))
+                            answer = ui.guide_answer(ui.framed_choice("Press Enter to sign in, /menu for options, or q to quit:", "Enter sign in · q quit · /menu", dock=True))
                             if not answer:
                                 break
                             if answer.lower() == "q":
                                 return
                     authorize("login")
                 return first_run(intro_balance)
-            print("\nMelitra\n"
-                  "\n  1  Ask one Multi"
-                  "\n  2  Work in Claude Code or Codex with your Multis"
-                  "\n  3  Chat in Melitra and invite Multis or a coding assistant"
-                  "\n  4  Check credits"
-                  "\n  5  Getting-started guide"
+            print("  1  Getting started"
+                  "\n  2  Ask a Multi"
+                  "\n  3  Use Multi with my project"
+                  "\n  4  Multiplayer session with Multis and coding assistants"
+                  "\n  5  Check credits"
                   "\n  q  Quit\n")
-            choice = ui.prompt("Choose an option: ").strip().lower()
+            choice = ui.framed_choice("Choose an option:", "1–5 select · q quit", dock=True).strip().lower()
             if choice in ("", "q"):
                 return
             if choice == "1":
-                ask_one_multi()
+                guide = True
             elif choice == "2":
-                return open_assistant()
+                ask_one_multi()
             elif choice == "3":
-                if in_session:
-                    return
-                return run_session(None)
+                review = project_wizard(guided=True)
+                if review == "/ask":
+                    return ask_one_multi()
+                if review == "/menu":
+                    continue
+                if review:
+                    from .coding_session import continue_review
+                    return continue_review(review)
+                return
             elif choice == "4":
+                print("  1  Work in Claude Code or Codex with your Multis\n  2  Chat in Melitra and invite participants")
+                host = ui.guide_answer(ui.prompt("Choose a session [1], or /menu: "))
+                if host in ("", "1"):
+                    return open_assistant()
+                if host == "2":
+                    return None if in_session else run_session(None)
+                status("Choose a listed session.")
+            elif choice == "5":
                 authorize("login")
                 intro_balance()
-            elif choice == "5":
-                guide = True
             else:
                 status("Choose 1 through 5, or q to quit.")
         except ui.OpenMenu:
@@ -220,6 +236,9 @@ def ask_command(args):
         from .session_guests import participant
         return run_session(participant(saved.identifier), saved)
     selector = args.name if args.name is not None else effective_settings(Path.cwd()).amp
+    if args.command == "session" and selector and selector.startswith("template/"):
+        from .session_guests import participant
+        return run_session(participant(selector))
     if args.command == "session" and not selector and not installed_multis():
         return run_session(None)
     amp = select_multi(selector, interactive=sys.stdin.isatty() and sys.stdout.isatty())
@@ -228,10 +247,12 @@ def ask_command(args):
     status(f"Asking {amp.name}")
     status(f"Standalone · On request only · Folder {str(Path.cwd())!r}")
     status("The hosted Multi receives your input. Project files are never read automatically.")
-    run_ask(amp.identifier, args.prompt, read_stdin=args.read_stdin, website=args.website)
+    run_ask(amp.identifier, args.prompt, read_stdin=args.read_stdin, website=args.website, attachment=getattr(args, "attachment", None))
 
 
 def use(args):
+    if args.files and args.action != "request":
+        raise ValueError("Use --file with use request.")
     if args.plugin:
         if args.action != "access" or args.identifier or args.prompt:
             raise ValueError("Use melitra use access --plugin FILE.zip")
@@ -268,7 +289,12 @@ def use(args):
         status("Forgot this Multi on this device. Other recipients retain their access.")
     else:
         prompt = args.prompt or edit("Request · creator pays")
-        ask(args.identifier, prompt, args.json)
+        if args.files:
+            question = sys.stdin.read() if prompt == "-" else prompt
+            prompt, attachment = attach_files(question, args.files)
+            ask(args.identifier, prompt, args.json, attachment=attachment)
+        else:
+            ask(args.identifier, prompt, args.json)
 
 
 def script(args):
@@ -304,6 +330,62 @@ def script(args):
     print(json.dumps(result))
 
 
+def wizard_node():
+    node = shutil.which("node")
+    if node:
+        version = subprocess.run([node, "--version"], capture_output=True, text=True)
+        major = version.stdout.strip().removeprefix("v").split(".")[0]
+        if version.returncode == 0 and major.isdigit() and int(major) >= 22:
+            return node
+    message = "The project wizard needs Node.js 22 or newer."
+    url = "https://nodejs.org/en/download"
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise ValueError(f"{message} Install it from {url} and retry.")
+    status(message)
+    brew = shutil.which("brew")
+    if brew:
+        result = subprocess.run([brew, "--prefix", "node@22"], capture_output=True, text=True)
+        brew_node = Path(result.stdout.strip()) / "bin" / "node" if result.returncode == 0 else None
+        if brew_node and brew_node.is_file():
+            return str(brew_node)
+        if confirm("Install Node.js 22 with Homebrew and continue?"):
+            if subprocess.run([brew, "install", "node@22"]).returncode:
+                raise ValueError(f"Homebrew could not install Node.js. Visit {url} and retry.")
+            prefix = subprocess.check_output([brew, "--prefix", "node@22"], text=True).strip()
+            return str(Path(prefix) / "bin" / "node")
+    else:
+        status(url)
+        if confirm("Open the official Node.js download page?"):
+            import webbrowser
+            webbrowser.open(url)
+    status("Run melitra project from your checkout when Node.js is ready.")
+    return None
+
+
+def project_wizard(location=None, preview=False, *, guided=False, choose_folder=False):
+    from tempfile import TemporaryDirectory
+    node = wizard_node()
+    if not node:
+        return
+    package = Path(__file__).resolve().parent
+    # Import this exact client when the wizard launches a command in the selected checkout.
+    entry = "import sys; sys.path.insert(0, sys.argv.pop(1)); from melitra.cli import main; main()"
+    script = str(package / "templates" / "project-wizard.cjs")
+    with TemporaryDirectory() as folder:
+        result_file = Path(folder) / "review.json"
+        mode = "choose-folder" if choose_folder else "guide" if guided else "preview" if preview else "run"
+        result = subprocess.run([node, script, location or "", mode,
+                                 str(result_file), sys.executable, "-I", "-c", entry, str(package.parent)])
+        if result.returncode:
+            raise SystemExit(result.returncode)
+        if result_file.exists():
+            review = json.loads(result_file.read_text(encoding="utf-8"))
+            if guided:
+                return review
+            from .coding_session import continue_review
+            return continue_review(review)
+
+
 def main():
     argv = sys.argv[1:]
     parser, sub = build_parser(argv)
@@ -313,11 +395,33 @@ def main():
         try:
             if args.website is not None and (not args.name or not args.website.strip()):
                 raise ValueError("Supply a template name and a website URL.")
-            command(args.name, args.prompt or ("Review this website." if args.website else None), args.json, **({"website": args.website} if args.website else {}))
+            command(args.name, args.prompt or ("Review this website." if args.website else None), args.json, files=args.file, website_url=args.website)
         except (OSError, ValueError, RuntimeError) as error:
             parser.exit(1, f"{error}\n")
         return
     args = parser.parse_args(argv)
+    if args.command == "build":
+        args.files.extend(vars(args).pop("extra_files") or [])
+        if args.step == "resume":
+            if not args.name or args.json or args.events or args.files:
+                parser.error("Use melitra build resume NAME in a terminal.")
+            args.step = None
+    if args.command == "demo":
+        try:
+            node = wizard_node()
+            if node:
+                demo_path = Path(__file__).parent / "templates" / "chowder-demo.cjs"
+                raise SystemExit(subprocess.call([node, str(demo_path)]))
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"{error}\n")
+        return
+    if args.command == "project":
+        try:
+            return project_wizard(args.location, args.preview_only)
+        except KeyboardInterrupt:
+            parser.exit(130, "\nStopped.\n")
+        except (ValueError, OSError) as error:
+            parser.exit(1, f"{error}\n")
     if args.command == "build" and args.snapshot is not None:
         if (
             args.step not in ("sources", "vibe")
@@ -384,8 +488,6 @@ def main():
             return submit_feedback(args.log)
         if args.command == "update":
             return update_command(args)
-        if args.command in (None, "session") or (args.command == "ask" and not args.preview_only):
-            notify_update()
         if not args.command:
             command = welcome()
             if not command:
@@ -393,8 +495,9 @@ def main():
             args = parser.parse_args([command])
         if args.command == "logout":
             return logout()
-        if args.command in ("templates", "menu"):
-            return interactive_menu(guide=args.command == "templates")
+        if args.command in ("templates", "menu", "get-started"):
+            notify_update(menu=args.command)
+            return interactive_menu(guide=args.command != "menu")
         if args.command == "session":
             return ask_command(args)
         if args.command == "sources":
@@ -416,9 +519,11 @@ def main():
             for entry in entries:
                 if entry.get("kind") == "template":
                     print(f'{template_label(entry)} · hosted template · your credits')
+                elif entry.get("kind") == "owned":
+                    print(f'{template_label(entry)} · your custom Multi · your credits')
                 else:
                     print(f'{entry["name"]} ({entry["id"]})' if entry["name"] != entry["id"] else entry["id"])
-            if not any(entry.get("kind") == "template" for entry in entries):
+            if not any(entry.get("kind") in ("owned", "template") for entry in entries):
                 status("To see pre-built Multis available to your account, run melitra login, then melitra templates.")
             if any(entry.get("kind") == "template" for entry in entries) and free_account():
                 status('Free plan includes the pre-built Multis above. Ask one with melitra templates NAME "question".')
@@ -430,6 +535,7 @@ def main():
                 run_board(
                     args.board,
                     args.prompt,
+                    attachment=getattr(args, "attachment", None),
                     max_credits=args.max_credits,
                     synthesize=args.synthesize,
                     read_stdin=args.read_stdin,

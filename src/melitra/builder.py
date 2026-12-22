@@ -100,6 +100,35 @@ def suggestion(data, key):
     return text[:2000]
 
 
+def read_source(path):
+    if path.suffix.lower() != ".pdf":
+        return path.read_text(encoding="utf-8")
+    from pypdf import PdfReader
+    from pypdf.errors import PyPdfError
+
+    if path.stat().st_size > 25_000_000:
+        raise ValueError(f"{path.name}: choose a PDF under 25 MB.")
+    with path.open("rb") as stream:
+        try:
+            reader = PdfReader(stream)
+            if reader.is_encrypted:
+                raise ValueError(f"{path.name}: unlock the PDF before uploading it.")
+            pages = []
+            size = 0
+            for page in reader.pages:
+                text = page.extract_text().strip()
+                if text:
+                    size += len(text.encode()) + bool(pages)
+                    if size > 64000:
+                        raise ValueError(f"{path.name}: select fewer pages or use Studio for more than 64 KB of extracted text.")
+                    pages.append(text)
+        except PyPdfError as exc:
+            raise ValueError(f"{path.name}: could not read this PDF.") from exc
+    if not pages:
+        raise ValueError(f"{path.name}: no readable text. Run OCR on the scan before adding it as a Build source.")
+    return "\n".join(pages)
+
+
 class Build:
     def __init__(self, ws, start=False):
         self.ws = ws["id"]
@@ -247,7 +276,7 @@ class Build:
             if paths:
                 filename = paths.pop(0)
             elif not items or confirm(f"{len(items)}/10 sources · add another source?"):
-                filename = edit("UTF-8 source file or :text to write in your editor")
+                filename = edit("PDF or UTF-8 source file, or :text to write in your editor")
             else:
                 break
             if filename == ":text":
@@ -258,7 +287,7 @@ class Build:
             else:
                 path = Path(filename).expanduser()
                 title = path.name
-                text = path.read_text(encoding="utf-8")
+                text = read_source(path)
             if self.data["stage"] in ("preview","scorecard"):
                 if not confirm("Archive previous results and add this source?"):
                     return False

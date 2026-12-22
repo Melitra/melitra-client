@@ -1,7 +1,7 @@
 import { showReply } from "./reply.js";
-import { promptReader } from "./prompt.js";
+import { promptReader, waitForReview, type InputFrame } from "./prompt.js";
 import { stdout } from "node:process";
-import { grant, installations } from "./access.js";
+import { grant, hasSavedGrant, installations } from "./access.js";
 import { invokeTemplate, run, templates } from "./commands.js";
 import { login } from "./login.js";
 import {
@@ -15,6 +15,7 @@ import {
   working,
 } from "./terminal.js";
 
+import { continueReview, guidedProject } from "./project.js";
 import { chooseTeam } from "./team.js";
 type Screen = "guide" | "ask" | "menu" | "host";
 export async function interactive(
@@ -27,11 +28,11 @@ export async function interactive(
     rl,
     closed,
     question: read,
-  } = promptReader((line) => [
+  } = promptReader((line: string) => [
     suggestion && suggestion.startsWith(line) ? [suggestion] : [],
     line,
   ]);
-  const question = (text: string) => read(paint(text, "purple", stdout));
+  const question = (text: string, frame?: InputFrame) => read(paint(text, "purple", stdout), frame);
   const teamPrompt = async (message: string, draft?: string) => {
     suggestion = draft ?? "";
     if (suggestion)
@@ -55,33 +56,53 @@ export async function interactive(
   try {
     while (!closed.signal.aborted) {
       if (screen === "menu") {
-        banner("Main menu");
+        banner("Main menu · " + (hasSavedGrant() ? "Saved sign-in" : "Sign-in needed"));
         console.log(
-          "  1  Ask one Multi\n  2  Work in Claude Code or Codex with your Multis\n  3  Chat in Melitra and invite Multis or a coding assistant\n  4  Check credits\n  5  Getting-started guide\n  q  Quit\n",
+          "  1  Getting started\n  2  Ask a Multi\n  3  Use Multi with my project\n  4  Multiplayer session with Multis and coding assistants\n  5  Check credits\n  q  Quit\n",
         );
-        const choice = (await question("Choose an option: ")).toLowerCase();
+        const choice = (await question("Choose an option: ", { hint: "Choose an option: ", footer: "1–5 select · q quit", dock: true })).toLowerCase();
         if (!choice || choice === "q") return;
-        if (choice === "4") {
+        if (choice === "3") {
+          const review = await guidedProject(question);
+          if (review === "/ask") { screen = "ask"; continue; }
+          if (review === "/menu") continue;
+          if (review && await continueReview(review, question, () => rl.close(), false) === "/menu") continue;
+          return;
+        }
+        if (choice === "5") {
           await balance();
           continue;
         }
-        if (choice === "3") {
-          rl.close();
-          return chat();
-        }
-        if (!["1", "2", "5"].includes(choice)) {
+        if (choice === "4") {
+          console.log(
+            "  1  Work in Claude Code or Codex with your Multis\n  2  Chat in Melitra and invite participants",
+          );
+          const host = await question("Choose a session [1], or /menu: ");
+          if (host === "2") {
+            rl.close();
+            return chat();
+          }
+          if (host === "/menu") continue;
+          if (host && host !== "1") {
+            status("Choose a listed session.");
+            continue;
+          }
+          screen = "host";
+        } else if (choice === "2") screen = "ask";
+        else if (choice === "1") screen = "guide";
+        else {
           status("Choose 1 through 5, or q to quit.");
           continue;
         }
-        screen = choice === "1" ? "ask" : choice === "2" ? "host" : "guide";
       }
       const guided = screen === "guide";
-      if (guided) banner("Getting started");
+      if (guided) banner("Getting started · " + (hasSavedGrant() ? "Saved sign-in" : "Sign-in needed"));
       if (!grant()) {
         if (guided) progress(0);
         status("Sign-in opens in your browser.");
         const answer = await question(
           "Press Enter to sign in, /menu for options, or q to quit: ",
+          { hint: "Press Enter to sign in, /menu for options, or q to quit: ", footer: "Enter sign in · q quit · /menu", dock: true },
         );
         if (answer.toLowerCase() === "q") return;
         if (answer === "/menu") {
@@ -95,6 +116,26 @@ export async function interactive(
       if (guided) {
         progress(1);
         await balance();
+        console.log("Current folder · " + JSON.stringify(process.cwd()));
+        let pick: string;
+        do {
+          pick = (await question("Which project would you like to review? ", {
+            hint: "Which project would you like to review?",
+            footer: "Enter this folder · p change folder · a Ask without a project · /menu",
+          })).trim().toLowerCase();
+        } while (!["", "p", "a", "ask", "/menu"].includes(pick));
+        if (pick === "/menu") { screen = "menu"; continue; }
+        if (pick === "a" || pick === "ask") { screen = "ask"; continue; }
+        const review = await guidedProject(question, pick === "p");
+        if (review === "/ask") { screen = "ask"; continue; }
+        if (review === "/menu") { screen = "menu"; continue; }
+        if (!review) return;
+        progress(4);
+        if (await continueReview(review, question, () => rl.close(), true) === "/menu") {
+          screen = "menu";
+          continue;
+        }
+        return;
       }
       if (screen === "ask" && installations().length) {
         const local = installations();
@@ -155,7 +196,7 @@ export async function interactive(
       );
       let choice;
       for (;;) {
-        const input = await question("Multi number [1], or q to quit: ");
+        const input = await question("Multi number [1], or q to quit: ", { hint: "Multi number [1], or q to quit: ", footer: "Enter select · q quit" });
         if (input.toLowerCase() === "q") return;
         if (input === "/menu") break;
         choice = catalog[Number(input || "1") - 1];
@@ -166,36 +207,24 @@ export async function interactive(
         screen = "menu";
         continue;
       }
-      if (guided) progress(2);
       suggestion = label(choice.suggested_prompt ?? "");
-      if (suggestion)
-        console.log(
-          "Type a question or press Tab to use the suggestion.\nEnter sends (1 credit). Leave empty to finish.\n" +
-            paint(suggestion, "muted", stdout),
-        );
-      const prompt = await question(
-        suggestion
-          ? "❯ "
-          : "Ask a question (1 credit), or press Enter to finish: ",
-      );
+      const prompt = await question("Ask a question (1 credit) ❯ ", {
+        hint: suggestion || "Ask " + label(choice.name) + " a question",
+        footer: (suggestion ? "Tab use suggestion · " : "") + "Enter send (1 credit) · empty Enter finish",
+      });
       suggestion = "";
       if (!prompt) return;
       if (prompt === "/menu") {
         screen = "menu";
         continue;
       }
-      const answer = await working("Asking " + label(choice.name), () =>
+      console.log(("✓ Question · " + label(prompt)).slice(0, stdout.columns || 80));
+      const answer = await waitForReview(label(choice.name), () =>
         invokeTemplate(choice, prompt, true),
       );
+      console.log("✓ Feedback ready");
       await showReply(answer.answer, question);
-      if (guided) progress(3);
       await balance();
-      if (
-        guided &&
-        (await chooseTeam(catalog, teamPrompt, true, () => rl.close())) !==
-          "/menu"
-      )
-        return;
       screen = "menu";
     }
   } catch (e) {

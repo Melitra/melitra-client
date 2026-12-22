@@ -101,11 +101,11 @@ def multiplayer_command(args):
     print(message)
 
 
-def _call(amp, prompt, timeout):
+def _call(amp, prompt, timeout, attachment=None):
     # Each worker needs its own listener to suppress raw output and progress.
     token = listener.set(lambda event: None)
     try:
-        reply = share.ask(amp.identifier, prompt, timeout=timeout)
+        reply = share.ask(amp.identifier, prompt, timeout=timeout, attachment=attachment)
         return {"response": reply["response"]}
     except (OSError, RuntimeError, ValueError, KeyError, HTTPException):
         return {"error": "Request failed. A charge may still apply. No automatic retry."}
@@ -113,11 +113,11 @@ def _call(amp, prompt, timeout):
         listener.reset(token)
 
 
-def _request(pool, amp, prompt, timeout, stage):
+def _request(pool, amp, prompt, timeout, stage, attachment=None):
     fields = {"id": amp.identifier, "name": amp.name, "credits": share.credit_cost(amp.identifier),
               "stage": stage, "payer": "creator"}
     emit("request_started", **fields)
-    return fields, pool.submit(_call, amp, prompt, timeout)
+    return fields, pool.submit(_call, amp, prompt, timeout, attachment=attachment)
 
 
 def _answer(fields, future):
@@ -126,13 +126,13 @@ def _answer(fields, future):
     return fields | result
 
 
-def ask_members(members, payload, timeout=450):
+def ask_members(members, payload, timeout=450, attachment=None):
     # Validate the entire group before sending any paid requests.
     for amp in members:
         token = share.read_secret(share.ROOT, share.ROOT / "access" / amp.identifier)
         share.validate(amp.identifier, token)
     with ThreadPoolExecutor(max_workers=len(members)) as pool:
-        requests = [_request(pool, amp, payload, timeout, "answer") for amp in members]
+        requests = [_request(pool, amp, payload, timeout, "answer", attachment) for amp in members]
         return [_answer(*request) for request in requests]
 
 
@@ -145,7 +145,7 @@ def _synthesis_prompt(question, answers):
     )
 
 
-def run_board(board, prompt, *, max_credits, synthesize=None, read_stdin=False, host_mode=None):
+def run_board(board, prompt, *, max_credits, synthesize=None, read_stdin=False, host_mode=None, attachment=None):
     name = _name(board)
     ids = _boards().get(name)
     if not ids:
@@ -167,7 +167,7 @@ def run_board(board, prompt, *, max_credits, synthesize=None, read_stdin=False, 
     emit("board_started", board=name, credits=cost, calls=len(recipients))
     synthesis = None
     credits_requested = sum(share.credit_cost(i) for i in ids)
-    answers = ask_members(members, payload, 35 if host_mode else 450)
+    answers = ask_members(members, payload, 35 if host_mode else 450, attachment=attachment)
     complete = all("response" in answer for answer in answers)
     if lead and complete:
         combined = style_prompt(_synthesis_prompt(question, answers), question)

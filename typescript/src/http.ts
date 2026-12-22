@@ -62,9 +62,16 @@ export async function send(
     throw new MelitraError("Request failed. Check its status before retrying.");
   }
   if (!response.ok) {
-    await response.body?.cancel();
+    // A 422 can carry Melitra's own reason, such as an input limit. Field lists stay generic.
+    let reason = "";
+    if (response.status === 422) {
+      try {
+        const detail = ((await response.json()) as { detail?: unknown }).detail;
+        if (typeof detail === "string") reason = detail.replace(/[^\P{C}]/gu, "").slice(0, 300);
+      } catch { /* Keep the generic message. */ }
+    } else await response.body?.cancel();
     throw new MelitraError(
-      "Melitra returned HTTP " + response.status,
+      reason ? "HTTP 422 · " + reason : "Melitra returned HTTP " + response.status,
       response.status,
       response.headers.get("Retry-After") ?? undefined,
     );

@@ -160,7 +160,7 @@ def request(path, body=None, *, token=None, method=None, form=False, label="Cont
                 return json.load(response)
         except HTTPError as exc:
             try:
-                body = exc.read(4096) if exc.code in FREE_MESSAGES else b""
+                body = exc.read(4096) if exc.code in FREE_MESSAGES or exc.code == 422 else b""
             except (OSError, HTTPException):
                 body = b""
             exc.close()
@@ -174,6 +174,8 @@ def request(path, body=None, *, token=None, method=None, form=False, label="Cont
                 429: "Request limit reached.",
                 503: "Melitra is temporarily unavailable.",
             }.get(exc.code, "Melitra could not complete the request.")
+            if exc.code == 422:
+                detail = rejection_detail(body) or detail
             if exc.code == 401 and ((token or "").startswith("mbc_") or path.startswith("/companion-access?")):
                 raise SessionExpired("Sign in again with melitra login.") from None
             if exc.code in (401,403) and token and token.startswith("amp_"):
@@ -187,6 +189,17 @@ def request(path, body=None, *, token=None, method=None, form=False, label="Cont
             raise PublicHTTPError(exc.code, detail, (exc.headers or {}).get("Retry-After")) from None
         except (URLError, HTTPException):
             raise RuntimeError("Could not reach Melitra. Check your connection before retrying.") from None
+
+
+def rejection_detail(body):
+    """Melitra's own reason for a rejected request, such as an input limit. Field lists stay generic."""
+    try:
+        detail = json.loads(body).get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(detail, str) or not detail.strip():
+        return None
+    return "".join(ch for ch in detail if ch.isprintable())[:300]
 
 
 CHECK = "M5 12.5l4.5 4.5L19 7.5"

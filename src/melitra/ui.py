@@ -10,8 +10,8 @@ from .terminal import GOLD, MINT, MUTED, PURPLE, enabled, meter, paint, status
 STEPS = ("Add sources", "Interview", "Vibe check", "Evals", "View scorecard", "Install & Share")
 
 
-INTRO_STEPS = ("Sign in to Melitra", "Choose a pre-built Multi", "Ask your first question",
-               "Choose a coding assistant", "Start multiplayer session with Multis")
+INTRO_STEPS = ("Sign in to Melitra", "Choose your project", "Select a Multi and sources",
+               "Review your project", "Choose a coding assistant", "Start multiplayer session with Multis")
 
 
 def intro_progress(completed):
@@ -86,7 +86,55 @@ def message_prompt(label, suggestion=None, *, right_hint=None, footer=None):
     return editable_prompt(label, key_bindings=keys, placeholder=[("class:auto-suggestion", suggestion)])
 
 
+def framed_message(hint, footer, *, suggestion="", dock=False):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.getenv("TERM") == "dumb":
+        return message_prompt(hint + " ", suggestion)
+    from prompt_toolkit import PromptSession
+    from prompt_toolkit.layout import HSplit, Window, FormattedTextControl
+    from prompt_toolkit.key_binding import KeyBindings
+
+    keys = KeyBindings()
+    if suggestion:
+        @keys.add("tab")
+        def complete(event):
+            buffer = event.current_buffer
+            if buffer.document.is_cursor_at_the_end and suggestion.startswith(buffer.text):
+                buffer.insert_text(suggestion[len(buffer.text):])
+
+    muted = "fg:ansibrightblack" if enabled() else ""
+    gold = "bold fg:#f8a31a" if enabled() else ""
+    cols, rows = shutil.get_terminal_size()
+    if dock and cols >= 56 and rows >= 12:
+        # Reserve space before positioning, so an already full terminal scrolls
+        # its last three lines into history instead of overwriting them.
+        sys.stdout.write(f"\n\n\n\x1b[{rows - 3};1H")
+        sys.stdout.flush()
+    session = PromptSession(
+        [(gold, "❯ ")],
+        placeholder=[(muted, hint)], key_bindings=keys, erase_when_done=True,
+        reserve_space_for_menu=0,
+    )
+    # Keep the lower rail next to the buffer even before a terminal reports
+    # its cursor position. The standard bottom toolbar waits for that report.
+    session.layout.container = HSplit([
+        Window(height=1, char="─", style=muted),
+        session.layout.container,
+        Window(height=1, char="─", style=muted),
+        Window(FormattedTextControl([(muted, footer)]), dont_extend_height=True, wrap_lines=True),
+    ])
+    return session.prompt()
+
+
+def framed_choice(hint, footer, fallback=None, *, dock=False):
+    if os.isatty(0) and sys.stdout.isatty() and os.getenv("TERM") != "dumb":
+        return framed_message(hint, footer, dock=dock)
+    return prompt(fallback or hint + " ")
+
+
 def template_question(suggestion, *, session=False):
+    if not session and sys.stdin.isatty() and sys.stdout.isatty() and os.getenv("TERM") != "dumb":
+        footer = ("Tab use suggestion · " if suggestion else "") + "Enter send (1 credit) · empty Enter finish"
+        return framed_message(suggestion or "Ask your Multi a question", footer, suggestion=suggestion or "")
     if not suggestion or not (sys.stdin.isatty() and sys.stdout.isatty()):
         return message_prompt("Opening task, or Enter to finish: " if session else
                               "Ask a question (1 credit), or press Enter to finish: ")

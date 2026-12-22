@@ -116,14 +116,17 @@ test("pinned grants and caller-funded templates use different credentials and en
   ]) {
     writeFileSync(join(root, path), value, { mode: 0o600 });
   }
+  const asset = join(home, "mark.png");
+  writeFileSync(asset, Buffer.from("iVBORw0KGgo=", "base64"));
   const code = `
     import assert from 'node:assert/strict';
     import {multi} from './dist/index.js';
-    import {askTemplate} from './dist/commands.js';
+    import {askTemplate, run} from './dist/commands.js';
+    const owned = {kind:'owned',available:true,name:'Genius Researcher · 7cb7168b',id:'skill_'+'a'.repeat(24)+'7cb7168b'};
     const calls = [];
     globalThis.fetch = async(url,options)=>{
       calls.push({url,options});
-      return Response.json(url.endsWith('/companion-amps') ? {amps:[{kind:'template',available:true,published:true,name:'Template',id:${JSON.stringify(revision)}}]} :
+      return Response.json(url.endsWith('/companion-amps') ? {amps:[{kind:'template',available:true,published:true,name:'Template',id:${JSON.stringify(revision)}}, owned, {...owned, available:false, name:'Unavailable'}]} :
         {response:'shared answer',answer:'template answer'});
     };
     assert.equal((await multi('Reviewer').ask('hello')).text,'shared answer');
@@ -133,7 +136,14 @@ test("pinned grants and caller-funded templates use different credentials and en
     assert.equal((await askTemplate('Template','hello')).answer,'template answer');
     assert.equal(calls[2].options.headers.Authorization,'Bearer ${caller}');
     assert.equal(JSON.parse(calls[2].options.body).published_template_only,true);
-    assert.equal(calls.length,3);
+    const {multis} = await run('list');
+    assert.deepEqual(multis.map(row => [row.name, row.kind]), [['Template','template'], [owned.name,'owned']]);
+    assert.equal((await askTemplate(owned.name,'hello',false,[${JSON.stringify(asset)}],'https://example.org/design')).answer,'template answer');
+    assert.equal(calls[5].url,'https://api.melitra.com/v1/builder/companion-amps/'+owned.id+'/invoke');
+    const body = JSON.parse(calls[5].options.body);
+    assert.equal(body.published_template_only,false);
+    assert.equal(body.website_url,'https://example.org/design');
+    assert.deepEqual(body.attachment,{format:'png',data:'iVBORw0KGgo='});
   `;
   const p = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     encoding: "utf8",
@@ -145,4 +155,18 @@ test("pinned grants and caller-funded templates use different credentials and en
     },
   });
   assert.equal(p.status, 0, p.stderr);
+});
+
+test("images over 3.75 MB are refused before sending", async (t) => {
+  const { attach } = await import("../dist/context.js");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "melitra-image-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  writeFileSync(join(dir, "big.png"), Buffer.concat([png, Buffer.alloc(3_750_001 - png.length)]));
+  writeFileSync(join(dir, "ok.png"), Buffer.concat([png, Buffer.alloc(3_750_000 - png.length)]));
+  assert.throws(() => attach("Review it.", [join(dir, "big.png")]), /big\.png is larger than 3\.75 MB/);
+  assert.doesNotThrow(() => attach("Review it.", [join(dir, "ok.png")]));
 });

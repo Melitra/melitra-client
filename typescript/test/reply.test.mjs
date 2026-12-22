@@ -66,3 +66,30 @@ test("WebDevMulti's escaped quoted title renders in bold", () => {
   assert(child.stdout.includes("│ \x1b[1m" + title + "\x1b[22m"));
   assert(!child.stdout.includes("*"));
 });
+
+test("next steps follow notes and repeated disclosures own distinct bodies", () => {
+  const parts = replyParts(
+    "## One\n**Why:** First reason\n## Two\n- **How to fix:** Other reason\n## Next steps\nVerify.",
+    true,
+  );
+  assert.deepEqual(
+    parts.map((p) => p.label),
+    [null, "Why", null, "How", "Next steps"],
+  );
+  assert.equal(parts[4].body, "- Verify.");
+  assert.equal(parts[3].body, "Other reason");
+});
+
+test("feedback puts open questions before supporting notes", () => {
+  const parts = replyParts("## Supporting notes\nContext\n## Questions for you\nWhere?\n## Next steps\nTrace parsing.", true);
+  assert.deepEqual(parts.map(p => p.label), ["Questions for you", "Supporting notes", "Next steps"]);
+  assert.equal(parts[1].body, "Context");
+});
+test("a qualified Next step heading closes the reply after the disclosures", () => {
+  const parts = replyParts(
+    "## What I can say\n\n**Tokens are well structured**\n\n### Why\nThey group color.\n\n### How\nKeep the names.\n\n## Next step this week\n\nShare the landing page component.",
+    true,
+  );
+  assert.deepEqual(parts.map((p) => p.label), [null, "Why", "How", "Next steps"]);
+  assert.match(parts[3].body, /Share the landing page component\./);
+});

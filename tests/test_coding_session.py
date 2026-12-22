@@ -21,18 +21,21 @@ def test_team_shares_each_turn_and_reviews_only_once(monkeypatch, host):
             return coding_session.session_review(host, {"hook_event_name": name, "session_id": "room", **values}, state)
         event("UserPromptSubmit", prompt="Build a food app.", turn_id="1")
         result = event("Stop", last_assistant_message="I propose moderation.", turn_id="1", tool_output="private")
-        context = result["reason"] if host == "codex" else result["hookSpecificOutput"]["additionalContext"]
+        assert "decision" not in result
+        context = result["systemMessage"] if host == "codex" else result["hookSpecificOutput"]["additionalContext"]
         assert "Use a queue." in context
         assert "one-line recommendation" in ask.call_args.args[2]
         assert "Why, How, and Next steps" in ask.call_args.args[2]
         assert context == f"Multi replies\n\nChiefTechnicalMulti\n{body}\n\nWebDevMulti\n{body}"
         assert event("Stop", last_assistant_message="The queue is ready.", turn_id="1", stop_hook_active=True) == {}
-        event("UserPromptSubmit", prompt="Now support offline reviews.", turn_id="2")
+        next_turn = event("UserPromptSubmit", prompt="Now support offline reviews.", turn_id="2")
+        if host == "codex":
+            assert body in next_turn["hookSpecificOutput"]["additionalContext"]
         event("Stop", last_assistant_message="Here is my offline design.", turn_id="2")
         assert ask.call_count == 4
         for text in ("The queue is ready.", "Use a queue.", "Now support offline reviews.", "Here is my offline design."):
             assert text in ask.call_args.args[2]
-        event("UserPromptSubmit", prompt="Keep this local.", turn_id="3")
+        assert event("UserPromptSubmit", prompt="Keep this local.", turn_id="3") == {}
         assert event("Stop", last_assistant_message="private", turn_id="3") == {}
         assert ask.call_count == 4
     assert all("private" not in call.args[2] for call in ask.call_args_list)
@@ -169,3 +172,58 @@ def test_two_assistants_cannot_join_together_or_in_separate_invites():
     for members, names in [([], "claude, codex"), ([InstalledMulti("codex", "Codex")], "Claude Code")]:
         with pytest.raises(ValueError, match="Choose one coding assistant"):
             session._membership(members, "/invite", names, [])
+
+
+@pytest.mark.parametrize("consent", ["", "n", "y"])
+def test_assistant_choice_never_falls_through_to_multi_chat(monkeypatch, tmp_path, consent):
+    from melitra import session
+    prompts = iter(["2", consent, ""])
+    monkeypatch.setattr(coding_session.ui, "prompt", lambda _: next(prompts))
+    launch = Mock(return_value=False)
+    chat = Mock()
+    monkeypatch.setattr(coding_session, "launch", launch)
+    monkeypatch.setattr(session, "run_session", chat)
+    review = {"cwd": str(tmp_path), "reviewer":{"revision_id":"skill_"+"a"*32,"kind":"owned","name":"Reviewer"},
+              "feedback":"Keep the input boundary.", "question":"Review ingestion.", "task":"Implement it."}
+    coding_session.continue_review(review, display=False)
+    if consent == "y":
+        assert launch.call_args.args[0] == "codex"
+        assert launch.call_args.args[2] == review["task"]
+    else:
+        launch.assert_not_called()
+    chat.assert_not_called()
+
+
+@pytest.mark.parametrize("error, message", [
+    (KeyboardInterrupt(), "Comparison skipped. Report: file://"),
+    (coding_session.subprocess.CalledProcessError(1, "node"), "Comparison could not be created."),
+])
+def test_ctrl_c_or_failed_capture_after_the_assistant_skips_the_comparison(monkeypatch, tmp_path, capsys, error, message):
+    (tmp_path / "comparison.html").write_text("<p>report</p>")
+    def run(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(coding_session.subprocess, "run", run)
+    coding_session.finish_comparison(Path("wizard.cjs"), tmp_path / "data.json", {"directory": str(tmp_path)})
+    assert message in capsys.readouterr().out
+
+
+def test_implementation_offers_a_new_branch_and_shares_code_only_when_allowed(monkeypatch, tmp_path, capsys):
+    from melitra import session
+    run = coding_session.subprocess.run
+    run(["git", "init", "-q", "-b", "docs-work", str(tmp_path)], check=True)
+    (tmp_path / "notes.md").write_text("draft")
+    prompts = iter(["1", "y", "y", "y"])
+    monkeypatch.setattr(coding_session.ui, "prompt", lambda _: next(prompts))
+    launch = Mock(return_value=False)
+    monkeypatch.setattr(coding_session, "launch", launch)
+    monkeypatch.setattr(session, "run_session", Mock())
+    review = {"cwd": str(tmp_path), "reviewer":{"revision_id":"skill_"+"a"*32,"kind":"owned","name":"WebDevMulti"},
+              "feedback":"Fix the link.", "question":"Review the landing page!", "task":"Implement it."}
+    coding_session.continue_review(review, display=False)
+    out = capsys.readouterr().out
+    assert "Changes will go on branch docs-work, which has 1 uncommitted file." in out
+    assert "Switched to multi/review-the-landing-page. Uncommitted files came along." in out
+    branch = run(["git", "branch", "--show-current"], cwd=tmp_path, capture_output=True, text=True).stdout
+    assert branch.strip() == "multi/review-the-landing-page"
+    task = launch.call_args.args[2]
+    assert task.startswith("Implement it.") and "last 2,500 characters" in task and "WebDevMulti asks" in task

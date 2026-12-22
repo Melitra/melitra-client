@@ -18,7 +18,9 @@ def read_input(value):
     return sys.stdin.read()
 
 
-def recipient(action, identifier, prompt, plugin, amp_name=None):
+def recipient(action, identifier, prompt, plugin, amp_name=None, files=()):
+    if files and action != "request":
+        raise ValueError("Use --file with use request.")
     if plugin:
         if action != "access" or identifier or prompt:
             raise ValueError("Use use access --plugin FILE.zip")
@@ -37,7 +39,12 @@ def recipient(action, identifier, prompt, plugin, amp_name=None):
         return {"removed":identifier}
     if action != "request" or not prompt:
         raise InputRequired("Supply a prompt or - for stdin.")
-    return share.ask(identifier, read_input(prompt))
+    question = read_input(prompt)
+    if files:
+        from .context import attach_files
+        question, attachment = attach_files(question, files)
+        return share.ask(identifier, question, attachment=attachment)
+    return share.ask(identifier, question)
 
 
 def interview_data(obj):
@@ -172,7 +179,7 @@ def build_step(step, name, **options):
 
 def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
         prompt=None, max_credits=0, plugin=None, export=None, pr=None, commit=None, preview_only=False,
-        amp_name=None, multi_name=None, read_stdin=False, board=None, synthesize=None, snapshot=None, website=None):
+        amp_name=None, multi_name=None, read_stdin=False, board=None, synthesize=None, snapshot=None, website=None, attachment=None):
     """Return a JSON-compatible result. Deliver lifecycle events to on_event(dict)."""
     if multi_name is not None:
         if amp_name is not None:
@@ -199,14 +206,14 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
             if command != "ask" or name is not None:
                 raise ValueError("Use --multiplayer with ask and omit --multi.")
             from .multiplayer import run_board
-            result = run_board(board, prompt, max_credits=max_credits, synthesize=synthesize, read_stdin=read_stdin)
+            result = run_board(board, prompt, max_credits=max_credits, synthesize=synthesize, read_stdin=read_stdin, attachment=attachment)
         elif command == "ask":
             from .session import run_ask
             from .settings import effective_settings
 
             selector = name if name is not None else effective_settings(Path.cwd()).amp
             amp = select_multi(selector, interactive=False)
-            result = run_ask(amp.identifier, prompt, as_json=True, read_stdin=read_stdin, **({"website": website} if website else {}))
+            result = run_ask(amp.identifier, prompt, as_json=True, read_stdin=read_stdin, attachment=attachment, **({"website": website} if website else {}))
         elif command == "list":
             installations = installed_multis()
             entries = []
@@ -217,19 +224,19 @@ def run(command, step=None, name=None, *, on_event=None, files=(), answers=None,
                 if item.identifier.startswith("skill_"):
                     entry["revision_id"] = item.identifier
                 entries.append(entry)
-            from .hosted_templates import published_templates
+            from .hosted_templates import hosted_multis
 
             by_id = {entry["id"]: entry for entry in entries}
-            for row in published_templates(allow_signed_out=True):
+            for row in hosted_multis(allow_signed_out=True):
                 entry = by_id.setdefault(row["id"], {"id": row["id"], "name": row["name"]})
-                entry.update(name=row["name"], revision_id=row["id"], kind="template", payer="caller")
+                entry.update(name=row["name"], revision_id=row["id"], kind=row["kind"], payer="caller")
                 if row.get("description"):
                     entry["description"] = row["description"]
             result = {"multis": list(by_id.values()), "amps": [
                 {"id": item["id"], "name": item["name"]} for item in by_id.values()
             ]}
         elif command == "use":
-            result = recipient(step, name, prompt, plugin, amp_name)
+            result = recipient(step, name, prompt, plugin, amp_name, files)
         elif command == "credits":
             builder.authorize("login")
             result = client.credits()

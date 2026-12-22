@@ -1,5 +1,6 @@
 """Standalone conversations with opt-in local snapshots."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ def _one_shot(prompt, read_stdin):
             prompt = f"{prompt}\n\nContext from stdin:\n{context}"
         else:
             raise InputRequired("Pipe nonempty context on stdin.")
-    elif not sys.stdin.isatty():
+    elif not sys.stdin.isatty() and os.environ.get("MELITRA_PROJECT_REVIEW") != "1":
         status("Use melitra ask --stdin to include piped input.")
     if not prompt.strip():
         raise InputRequired("Supply a question or pipe input on stdin.")
@@ -162,7 +163,7 @@ def session_balance():
         return "Credit balance unavailable"
 
 
-def run_session(amp, saved=None):
+def run_session(amp, saved=None, *, initial_turns=()):
     from . import cli
     from .chat_links import attach
 
@@ -175,7 +176,7 @@ def run_session(amp, saved=None):
     session_banner(balance)
     if amp:
         status(f"{amp.name} · Session")
-    history = saved.turns.copy() if saved else []
+    history = saved.turns.copy() if saved else list(initial_turns)
     if saved:
         status(f"Resumed {saved.session_id} · {len(history) // 2} prior questions. Use /save to update it.")
     while True:
@@ -290,6 +291,9 @@ def run_session(amp, saved=None):
             history.extend([user_turn, {"role": "assistant", "content": answer}])
 
 
-def run_ask(identifier, prompt, as_json=False, *, read_stdin=False, website=None):
+def run_ask(identifier, prompt, as_json=False, *, read_stdin=False, website=None, attachment=None):
     question = _one_shot(prompt, read_stdin)
-    return share.ask(identifier, reply_prompt(question, question, as_json=as_json), as_json, **({"website": website} if website else {}))
+    options = {"attachment": attachment} if attachment else {}
+    if website:
+        options["website"] = website
+    return share.ask(identifier, reply_prompt(question, question, as_json=as_json), as_json, **options)

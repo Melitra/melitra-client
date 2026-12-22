@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import type { ReviewInput } from "./context.js";
 import { diagnosticsEnabled } from "./diagnostics.js";
 import {
   constants,
@@ -98,6 +100,9 @@ export function cliHeaders(token?: string, sharedInvoke = false) {
   return headers;
 }
 const grantPath = join(root, "builder-token");
+export function hasSavedGrant() {
+  return existsSync(grantPath);
+}
 export function storeGrant(access_token: string, client_id: string) {
   validateGrant({ issuer, access_token, client_id });
   save(grantPath, JSON.stringify({ issuer, access_token, client_id }));
@@ -242,6 +247,7 @@ export async function invokeSaved(
   prompt: string,
   timeout: number,
   website?: string,
+  attachment?: ReviewInput,
 ) {
   const path = item.revision_id
     ? item.multi_id
@@ -254,7 +260,7 @@ export async function invokeSaved(
         production + path + "/invoke",
         "POST",
         cliHeaders(token, true),
-        { prompt, ...(website ? { website_url: website } : {}) },
+        { prompt, ...(website && { website_url: website }), ...(attachment && { attachment }) },
         timeout,
       )
     ).data,

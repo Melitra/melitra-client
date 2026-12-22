@@ -184,11 +184,16 @@ def test_rollback_rejected_above_policy_floor(checker, monkeypatch):
         checker[0]("--install")
 
 
-def test_verified_first_install_and_update_in_isolated_environment(signed, tmp_path, monkeypatch):
+@pytest.mark.parametrize("managed_by_uv", [False, True])
+def test_verified_first_install_and_update_in_isolated_environment(signed, tmp_path, monkeypatch, managed_by_uv):
     """Install local fixture wheels with real pip, without any remote service or package index."""
     import venv
     import zipfile
 
+    if managed_by_uv and not updates.shutil.which("uv"):
+        pytest.skip("uv is not installed")
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "cache"))
     keys, _ = signed
     environment = tmp_path / "venv"
     venv.create(environment, with_pip=True)
@@ -222,6 +227,40 @@ def test_verified_first_install_and_update_in_isolated_environment(signed, tmp_p
     publish_fixture("50.0.1", "current")
     monkeypatch.setattr(updates, "ASSETS", registry.as_uri() + "/")
     monkeypatch.setattr(updates, "VERSION", "50.0.0")
+    monkeypatch.setattr(sys, "prefix", str(environment))
+    if managed_by_uv:
+        (environment / "uv-receipt.toml").touch()
     args = argparse.Namespace(enable=False, disable=False, install=True)
     updates.update_command(args)
     assert installed() == "50.0.1"
+
+
+@pytest.mark.parametrize("approve", [True, False])
+def test_menu_update_requires_consent_then_reopens(checker, monkeypatch, approve):
+    command, _ = checker
+    command("--enable")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+    monkeypatch.setattr(updates.ui, "confirm", lambda message: approve)
+    install, restart = Mock(), Mock()
+    monkeypatch.setattr(updates, "_install", install)
+    monkeypatch.setattr(updates.os, "execl", restart)
+    updates.notify_update(menu="menu")
+    assert install.call_count == restart.call_count == int(approve)
+    if approve:
+        assert install.call_args.args[0].endswith("#sha256=" + RELEASE["sha256"])
+        assert restart.call_args.args[-1] == "menu"
+
+
+def test_uv_tool_upgrade_targets_its_own_interpreter(checker, tmp_path, monkeypatch):
+    command, _ = checker
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    (tmp_path / "uv-receipt.toml").touch()
+    monkeypatch.setattr(updates.shutil, "which", lambda name: "/tools/uv")
+    install = Mock()
+    monkeypatch.setattr(updates, "run_installer", install)
+    command("--install")
+    args = install.call_args.args[0]
+    assert args == ["/tools/uv", "pip", "install", "--python", sys.executable, "--no-index", "--no-deps",
+                    "--require-hashes", "-r", "-"]
+    assert install.call_args.kwargs["input"].decode().strip().endswith("--hash=sha256:" + RELEASE["sha256"])

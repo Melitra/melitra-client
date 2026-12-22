@@ -1,14 +1,15 @@
 """Review interview drafts alongside their source material and prior results."""
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 from pathlib import Path
 
-from .terminal import enabled
-from .ui import edit
+from .terminal import GOLD, MINT, enabled, paint
+from .ui import prompt
 
 
 def edit_text(question, answer, *, source=False):
@@ -23,17 +24,81 @@ def edit_text(question, answer, *, source=False):
         return path.read_text(encoding="utf-8").removesuffix("\n")
 
 
+def interview_questions(questions, answers, *, panel_available):
+    width = max(20, min(72, shutil.get_terminal_size().columns - 2))
+    cursor = 0
+    editing = None
+    while cursor < len(questions):
+        index = cursor if editing is None else editing
+        q = questions[index]
+        key = q["id"]
+        topic = key.replace("_", " ").replace("-", " ").upper()
+        position = f"{index + 1}/{len(questions)} · {topic}"
+        print("\n" + "─" * width + "\n" + paint("◆ " + position, GOLD))
+        print(q["question"])
+        draft = answers.get(key, "")
+        if draft:
+            print(draft)
+        commands = "/back · /answers · /cancel" + (" · /panel" if panel_available else "")
+        if sys.stdin.isatty():
+            commands += " · /edit"
+        print(commands)
+        value = prompt("Enter to keep, or replace ❯ " if draft else "❯ ").strip()
+        if value == "/cancel":
+            return None
+        if value == "/panel" and panel_available:
+            return "panel"
+        if value == "/back":
+            if editing is not None:
+                editing = None
+            elif cursor:
+                editing = cursor - 1
+            continue
+        if value == "/answers":
+            if cursor == 0:
+                print("No answers confirmed yet.")
+                continue
+            print(paint("ANSWERS", GOLD))
+            for n, previous in enumerate(questions[:cursor], 1):
+                summary = textwrap.shorten(answers[previous["id"]], width=max(12, width // 2), placeholder="…")
+                print(f"{n}. {previous['id']} — {summary or 'Skipped'}")
+            while True:
+                choice = prompt("Number to edit · Enter to return ❯ ").strip()
+                if not choice:
+                    break
+                if choice.isascii() and choice.isdecimal() and len(choice) < 8 and 1 <= int(choice) <= cursor:
+                    editing = int(choice) - 1
+                    break
+            continue
+        if value == "/edit" and sys.stdin.isatty():
+            value = edit_text(q["question"], draft).strip()
+        else:
+            value = value or draft
+        if not value and key != "personality":
+            print("Please enter an answer.")
+            continue
+        if key == "personality" and len(value) > 2000:
+            print("Personality limit is 2,000 characters.")
+            continue
+        answers[key] = value
+        print(paint(textwrap.shorten(f"✓ {position} — {value or 'Skipped'}", width=width, placeholder="…"), MINT))
+        if editing is None:
+            cursor += 1
+        editing = None
+    return answers
+
+
 def review(questions, answers, data, balance, *, load_source=None, changes=None, sources_only=False):
     try:
         import curses
     except ImportError:
         curses = None
-    if not (curses and enabled() and sys.stdin.isatty() and sys.stdout.isatty()):
-        if sources_only:
-            return answers
-        for q in questions:
-            key = q["id"]
-            answers[key] = edit(q["question"], answers[key], key == "personality")
+    panel_available = bool(curses and enabled() and sys.stdin.isatty() and sys.stdout.isatty())
+    if not sources_only:
+        result = interview_questions(questions, answers, panel_available=panel_available)
+        if result != "panel":
+            return result
+    elif not panel_available:
         return answers
 
     def panel(screen):

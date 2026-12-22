@@ -11,6 +11,7 @@ from .ui import prompt
 class InstalledMulti:
     identifier: str
     name: str
+    published_template_only: bool = True
 
     def matches(self, selector):
         return selector == self.name.casefold() or selector == self.identifier or (

@@ -11,6 +11,8 @@ templates available to your account. Ask one by name with
 `melitra templates FounderMulti "Which idea should I test first?"`.
 Each answer uses one of your own credits. Local installations also appear in the list.
 
+Try the guided project workflow with `melitra project . --preview-only` in a local checkout. ChiefTechnicalMulti and custom Multis ask five optional source questions. The fourth suggests architecture docs, decisions, and proposals. The fifth accepts a runbook, postmortem, incident review, or local commit SHA. A commit contributes its message and a preview of changed filenames.
+
 ## See a Multi
 
 Should one thumbs-down change the instructions that every customer gets? In this Studio simulation of a coding agent, the agent proposes updating them immediately. Without a Multi, one rating would change every customer’s answer. The Multi joins the session and flags that risk as a coachable moment.
@@ -21,14 +23,13 @@ Should one thumbs-down change the instructions that every customer gets? In this
 
 ## Quickstart
 
-**1. Choose your client.** For Node.js 22.13 or later, follow the [TypeScript install instructions](typescript/README.md#install-and-ask-a-multi) and launch with `npx melitra`. For Python, use Python 3.10 or later. On Windows, run these commands in WSL2.
+**1. Choose your client.** For Node.js 22.13 or later, follow the [TypeScript install instructions](typescript/README.md#install-and-ask-a-multi) and launch with `npx melitra`. For the Python CLI, run the installer from this checkout on macOS, Linux, or WSL2. It sets up uv, selects or downloads Python 3.10 or later, installs Melitra for your user, and opens Getting Started.
 
 ```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install melitra
-melitra
+sh install.sh
 ```
+
+To try your local CLI changes, run `sh install.sh --local`. It installs this checkout as an editable tool in a separate preview directory and prints the executable path.
 
 <details>
 <summary>Install the Studio release from a wheel</summary>
@@ -37,11 +38,15 @@ Open **Use a Multi** in Studio and choose **CLI** on the ChiefTechnicalMulti car
 
 </details>
 
-With a saved sign-in, `melitra` opens the main menu. Run `melitra menu` directly or type `/menu` at any guide prompt. Ask one Multi for a single reply. Choose Claude Code or Codex to work in that assistant while Multis advise it. Choose a Melitra session to host the conversation in Melitra and invite Multis or coding assistants with /invite. In the coding team picker, pick one assistant, then enter numbers such as 1,2,4 to select several Multis, or all to select every listed Multi. In a Melitra session, enter /invite ChiefTechnicalMulti, WebDevMulti to invite both together. The menu also offers credits and the guide. The guide lists each step and checks it off as you go. It shows account credits used and left after sign-in and refreshes the balance after your first answer.
+With a saved sign-in, `melitra` opens the main menu. Run `melitra menu` directly or type `/menu` at any guide prompt. Ask one Multi for a single reply. Choose Claude Code or Codex to work in that assistant while Multis advise it. Choose a Melitra session to host the conversation in Melitra and invite Multis or coding assistants with /invite. In the coding team picker, pick one assistant, then enter numbers such as 1,2,4 to select several Multis, or all to select every listed Multi. In a Melitra session, enter /invite ChiefTechnicalMulti, WebDevMulti to invite both together. Run `melitra get-started` to select a local project, review it with a Multi, and hand its feedback to a coding assistant. Choose `a` to Ask without a project. The guide lists each step and checks it off as you go. It shows account credits used and left after sign-in.
+
+In Getting Started, choose Claude Code or Codex to find project sources with your signed-in coding assistant. Enter the review question (or the expertise for a custom build) once. The assistant recommends up to five files with reasons. Press Enter to accept the checked files, toggle a number to remove or restore a suggestion, or paste or drop another checkout file. Discovery uses your assistant account. Melitra asks for approval before submitting sources for credits. Choose manual selection to use the category questions instead.
+
+Getting Started uses an inline input frame for questions, project sources, and the implementation confirmation. Paste a paragraph as one answer and press Enter to submit. During a project review, Amplie flies above the Multi’s name and elapsed time. After approval, the CLI shows the coding assistant and checkout as it hands over the terminal.
 
 In interactive terminal replies, type `w` for Why or `h` for How, then press Enter. An empty Enter continues. Check CLI attribution with `melitra settings` and turn it off across both clients with `melitra settings diagnostics off`.
 
-**2. Choose a pre-built Multi.** Follow the browser sign-in, choose a Multi by number, then type a question or press Tab to fill in Studio’s suggested prompt. Edit it before pressing Enter to send, or leave the line empty to finish. After the answer, choose Claude Code or Codex to start a multiplayer session in your current folder.
+**2. Bring a project.** Press Enter to use the displayed checkout or choose `p` for another folder. Pick ChiefTechnicalMulti or WebDevMulti and approve the sources for your review. After reading the feedback, you can send it to Claude Code or Codex for implementation. If you have no project, choose `a` to ask a standalone question.
 
 To ask directly later, use the activated terminal. Each question uses one of your own credits.
 

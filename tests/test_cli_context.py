@@ -136,8 +136,28 @@ def test_website_preview_and_template_use_share_explicit_field(prepare, monkeypa
     assert preview["website_url"] == site and preview["cost"] == 0
     send = Mock(return_value={"answer": "Reviewed"})
     monkeypatch.setattr(hosted_templates, "api", send)
-    monkeypatch.setattr(hosted_templates, "published_templates", lambda: [{"id": "skill_" + "a"*32, "name": "WebDevMulti"}])
+    monkeypatch.setattr(hosted_templates, "hosted_multis", lambda: [{"id": "skill_" + "a"*32, "name": "WebDevMulti"}])
     monkeypatch.setattr(sys, "argv", ["melitra", "templates", "WebDevMulti", "--website", site, "give me feedback on melitra.com", "--json"])
     cli.main()
     assert send.call_args.args[1]["website_url"] == site
     assert send.call_args.args[1]["published_template_only"]
+
+
+def test_binary_preview_and_request(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(share, "ROOT", tmp_path / "profile")
+    request = Mock(return_value={"response": "Looks good."})
+    monkeypatch.setattr(share, "request", request)
+    share.access("skill_" + "a" * 32, "amp_trial_" + "x" * 43)
+    file = tmp_path / "report.pdf"
+    file.write_bytes(b"%PDF-1.5")
+    args = ["melitra", "ask", "Review", "--file", str(file), "--json"]
+    monkeypatch.setattr(sys, "argv", [*args, "--preview-only"])
+    cli.main()
+    preview = json.loads(capsys.readouterr().out)
+    assert "report.pdf" in preview["prompt"] and preview["cost"] == 0
+    request.assert_not_called()
+    monkeypatch.setattr(sys, "argv", args)
+    cli.main()
+    payload = request.call_args.args[1]
+    assert payload["attachment"] == {"format": "pdf", "data": "JVBERi0xLjU="}
+    assert payload["prompt"] == preview["prompt"]
