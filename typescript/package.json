@@ -32,7 +32,7 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "build": "tsc && node -e \"for (const f of ['project-wizard.cjs','inline-terminal.cjs','chowder-demo.cjs','chowder-comparison.png']) require('node:fs').copyFileSync('../src/melitra/templates/'+f, 'dist/'+f)\"",
+    "build": "tsc && node -e \"for (const f of ['project-wizard.cjs','inline-terminal.cjs','chowder-demo.cjs','chowder-comparison.png','logo-square.png']) require('node:fs').copyFileSync('../src/melitra/templates/'+f, 'dist/'+f)\"",
     "prepack": "npm run build",
     "test": "npm run build && node --test test/*.test.mjs"
   },

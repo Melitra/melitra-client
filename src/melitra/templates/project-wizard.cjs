@@ -423,8 +423,10 @@ function runClient(cli, args, cwd, json = false) {
   if (json) return JSON.parse(r.stdout);
 }
 
-// Capture the running development page locally with an isolated browser profile.
-function capturePage(url, directory, phase) {
+// Capture the running development pages locally with an isolated browser profile.
+// Writes PHASE-INDEX-VIEW.webp for every page and viewport, and returns the
+// pages that showed a sign-in form.
+function capturePage(urls, directory, phase) {
   const browser = [
     process.env.CHROME_PATH,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -441,20 +443,66 @@ function capturePage(url, directory, phase) {
     throw Error(
       "Set CHROME_PATH to a Chromium executable for page comparison.",
     );
-  const screenshot = path.join(directory, phase + ".png");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "melitra-chrome-"));
+  const job = path.join(profile, "job.json");
+  const result = path.join(profile, "result.json");
+  fs.writeFileSync(job, JSON.stringify({urls, prefix: path.join(directory, phase), result}));
   try {
-    execFileSync(process.execPath, [__filename, browser, "capture", profile, url, screenshot],
-      {stdio: ["ignore", "ignore", "pipe"], timeout: 35000});
-    if (!fs.statSync(screenshot).size) throw Error("Empty screenshot.");
+    const r = spawnSync(process.execPath, [__filename, browser, "capture", profile, job], {
+      stdio: ["ignore", "ignore", "pipe"], encoding: "utf8",
+      timeout: 10000 + urls.length * viewports.length * captureSeconds * 1000,
+    });
+    if (r.error) throw r.error;
+    if (r.status !== 0) throw Error(clean((r.stderr || "").trim()) || "Screenshot browser failed.");
+    urls.forEach((_, index) => {
+      for (const view of viewports)
+        if (!fs.statSync(shotFile(directory, phase, index, view)).size) throw Error("Empty screenshot.");
+    });
+    const {signIn} = JSON.parse(fs.readFileSync(result, "utf8"));
+    if (signIn.length && !process.env.MELITRA_COMPARE_COOKIE)
+      console.log("These pages show a sign-in form: " + signIn.join(", ") +
+        "\nTo capture them signed in, set MELITRA_COMPARE_COOKIE to the page's cookie header (name=value; name2=value2) and run again.");
+    return signIn;
   } finally {
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
 
+const shotFile = (directory, phase, index, view) =>
+  path.join(directory, phase + "-" + index + "-" + view.name + ".webp");
+
+// Each phase is captured as a full-length page at both widths.
+const viewports = [
+  {name: "desktop", label: "Desktop", width: 1440, height: 900, scale: 1, mobile: false},
+  {name: "mobile", label: "Mobile", width: 390, height: 844, scale: 2, mobile: true},
+];
+// Longer pages are cut here. WebP also stops at 16,383 pixels, which limits 2x mobile captures further.
+const maxCaptureHeight = 12000;
+const captureLimit = view => Math.min(maxCaptureHeight, Math.floor(16383 / view.scale));
+const captureSeconds = 30;
+const maxComparePages = 10;
+
+// Runs in the page before its own scripts. The clock stands still at one instant
+// and random numbers repeat, so live data looks the same before and after.
+// Timers still run. Set MELITRA_COMPARE_FREEZE=0 if a page waits on the clock.
+const freezeScript = `(() => {
+  const RealDate = Date, start = Date.UTC(2026, 0, 1, 12);
+  const now = () => start;
+  function FrozenDate(...args) {
+    if (!new.target) return new RealDate(now()).toString();
+    return args.length ? new RealDate(...args) : new RealDate(now());
+  }
+  FrozenDate.prototype = RealDate.prototype;
+  FrozenDate.now = now; FrozenDate.UTC = RealDate.UTC; FrozenDate.parse = RealDate.parse;
+  globalThis.Date = FrozenDate;
+  let seed = 42;
+  Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+})();`;
+
 // DevTools pipe stays private to this browser. Wait for actual page content
 // before taking a screenshot of an app that mounts after the load event.
-async function captureRenderedPage(browser, profile, url, screenshot) {
+async function captureRenderedPage(browser, profile, jobFile) {
+  const {urls, prefix, result} = JSON.parse(fs.readFileSync(jobFile, "utf8"));
   const chrome = spawn(browser, ["--headless", "--disable-gpu", "--disable-extensions",
     "--hide-scrollbars", "--no-first-run", "--remote-debugging-pipe", "--user-data-dir=" + profile],
     {stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"]});
@@ -488,31 +536,81 @@ async function captureRenderedPage(browser, profile, url, screenshot) {
       chrome.stdio[3].write(JSON.stringify(message) + "\0");
     });
   }
-  const timer = setTimeout(() => chrome.kill("SIGKILL"), 28000);
+  const timer = setTimeout(() => chrome.kill("SIGKILL"), urls.length * viewports.length * captureSeconds * 1000);
+  const signIn = [];
   try {
     const {targetId} = await send("Target.createTarget", {url:"about:blank"});
     const {sessionId} = await send("Target.attachToTarget", {targetId, flatten:true});
     const page = (method, params) => send(method, params, sessionId);
-    await page("Emulation.setDeviceMetricsOverride", {width:1440, height:900, deviceScaleFactor:1, mobile:false});
-    const nav = await page("Page.navigate", {url});
-    if (nav.errorText) throw Error(nav.errorText);
-    const ready = await page("Runtime.evaluate", {awaitPromise:true, returnByValue:true, expression:
-      `(async () => {
-        for (let i = 0; i < 100; i++) {
-          if (document.readyState === "complete" && (document.body?.innerText.trim() ||
-              document.querySelector("img,canvas,svg,video"))) {
-            await document.fonts.ready;
-            await new Promise(r => setTimeout(r, 500));
-            return true;
-          }
-          await new Promise(r => setTimeout(r, 150));
-        }
-        return false;
-      })()`});
-    if (!ready.result?.value) throw Error("The page did not render visible content.");
-    const {data} = await page("Page.captureScreenshot", {format:"png"});
-    fs.writeFileSync(screenshot, Buffer.from(data, "base64"));
+    const freeze = process.env.MELITRA_COMPARE_FREEZE !== "0";
+    await page("Page.enable");
+    if (freeze) {
+      await page("Page.addScriptToEvaluateOnNewDocument", {source: freezeScript});
+      await page("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: "reduce"}]});
+    }
+    const cookie = process.env.MELITRA_COMPARE_COOKIE;
+    for (const [index, url] of urls.entries()) {
+      // Cookies are scoped to each page's own origin, never sent elsewhere.
+      if (cookie) for (const pair of cookie.split(";")) {
+        const at = pair.indexOf("=");
+        if (at > 0) await page("Network.setCookie", {url, name: pair.slice(0, at).trim(), value: pair.slice(at + 1).trim()});
+      }
+      for (const view of viewports) {
+        const shown = await captureViewport(page, url, view, freeze,
+          prefix + "-" + index + "-" + view.name + ".webp");
+        if (shown.signIn && !signIn.includes(url)) signIn.push(url);
+      }
+    }
+    fs.writeFileSync(result, JSON.stringify({signIn}));
   } finally { clearTimeout(timer); chrome.kill(); }
+}
+
+async function captureViewport(page, url, view, freeze, screenshot) {
+  await page("Emulation.setDeviceMetricsOverride", {width:view.width, height:view.height,
+    deviceScaleFactor:view.scale, mobile:view.mobile});
+  // Reload at each width so layouts chosen in JavaScript match the viewport.
+  const nav = await page("Page.navigate", {url});
+  if (nav.errorText) throw Error(nav.errorText + " · " + url);
+  const ready = await page("Runtime.evaluate", {awaitPromise:true, returnByValue:true, expression:
+    `(async () => {
+      const pause = ms => new Promise(r => setTimeout(r, ms));
+      let shown = false;
+      for (let i = 0; i < 100 && !shown; i++) {
+        shown = document.readyState === "complete" && !!(document.body?.innerText.trim() ||
+          document.querySelector("img,canvas,svg,video"));
+        if (!shown) await pause(150);
+      }
+      if (!shown) return {shown};
+      await document.fonts.ready;
+      if (${freeze}) {
+        const style = document.createElement("style");
+        style.textContent = "*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}";
+        document.head.append(style);
+        for (const a of document.getAnimations()) a.cancel();
+        for (const v of document.querySelectorAll("video")) { v.pause(); v.currentTime = 0; }
+      }
+      // Scroll the whole page once so images and sections that load on scroll appear.
+      for (const img of document.querySelectorAll("img[loading=lazy]")) img.loading = "eager";
+      const limit = Math.min(document.documentElement.scrollHeight, ${captureLimit(view)});
+      for (let y = 0; y < limit; y += innerHeight) { scrollTo(0, y); await pause(120); }
+      scrollTo(0, 0);
+      const images = [...document.images].filter(img => !img.complete);
+      await Promise.race([pause(5000), Promise.all(images.map(img =>
+        new Promise(r => { img.onload = img.onerror = r; })))]);
+      await pause(400);
+      const field = document.querySelector("input[type=password]");
+      return {shown, signIn: !!field && field.getClientRects().length > 0};
+    })()`});
+  const state = ready.result?.value;
+  if (!state?.shown) throw Error("The page did not render visible content · " + url);
+  const metrics = await page("Page.getLayoutMetrics");
+  const content = metrics.cssContentSize || metrics.contentSize;
+  const height = Math.min(captureLimit(view), Math.max(view.height, Math.ceil(content.height)));
+  // WebP keeps a full-length report a fraction of the size of PNG.
+  const {data} = await page("Page.captureScreenshot", {format:"webp", quality:90, captureBeyondViewport:true,
+    clip:{x:0, y:0, width:view.width, height, scale:1}});
+  fs.writeFileSync(screenshot, Buffer.from(data, "base64"));
+  return state;
 }
 
 // Match listeners to the selected checkout before probing any HTTP endpoint.
@@ -567,9 +665,21 @@ async function comparisonSetup(cwd, ask) {
       url = urls[Number(value || 1) - 1] || value;
       if (!url) continue;
     }
+    let pages;
     try {
-      console.log("Capturing the previous version · " + JSON.stringify(url));
-      return captureBaseline(url);
+      const base = new URL(url);
+      const home = base.pathname === "/" && !base.search ? "home page" : base.pathname + base.search;
+      // The review may be about several screens, so ask for every page to compare.
+      const answer = (await ask("Pages to compare, separated by commas, such as pricing, /menu/today (Enter = " + home + "): ")).trim();
+      if (answer === "/menu") return answer;
+      pages = comparePages(answer, base.href);
+    } catch (error) {
+      console.log(clean(error.message));
+      continue;
+    }
+    try {
+      console.log("Capturing the previous version · " + pages.join(", "));
+      return captureBaseline(pages);
     } catch (error) {
       console.log("Could not capture the page. " + clean(error.message));
       const next = (await ask("Enter to retry, or s to skip comparison: ")).trim();
@@ -579,68 +689,343 @@ async function comparisonSetup(cwd, ask) {
   }
 }
 
+// Turns "pricing, /menu/today" into full URLs on the same site as base.
+// An empty answer keeps base itself.
+function comparePages(answer, base) {
+  const entries = answer.split(/[\s,]+/).filter(Boolean);
+  const pages = [...new Set((entries.length ? entries : [base]).map(entry => {
+    let url;
+    try {
+      url = /^https?:\/\//i.test(entry) ? new URL(entry) : new URL(entry.replace(/^\/?/, "/"), base);
+    } catch { throw Error("Enter page paths on this site, such as pricing or /menu/today."); }
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+      throw Error("Enter HTTP or HTTPS page URLs without a user name or password.");
+    return url.href;
+  }))];
+  if (pages.length > maxComparePages) throw Error("Compare up to " + maxComparePages + " pages at a time.");
+  return pages;
+}
+
 function captureBaseline(raw) {
-  const url = new URL(raw);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    url.username ||
-    url.password
-  )
-    throw Error("Enter an HTTP or HTTPS page URL.");
+  // The wizard passes checked URLs; the baseline command passes one URL as typed.
+  const pages = Array.isArray(raw) ? raw : comparePages(String(raw), String(raw));
   const directory = fs.mkdtempSync(
     path.join(os.tmpdir(), "melitra-comparison-"),
   );
   try {
-    capturePage(url.href, directory, "before");
+    capturePage(pages, directory, "before");
   } catch (error) {
     fs.rmSync(directory, { recursive: true, force: true });
     throw error;
   }
-  console.log("Before screenshot saved in " + directory);
-  const report = path.join(process.cwd(), path.basename(directory) + ".html");
-  const comparison = {url: url.href, directory, report};
+  console.log("Before screenshots saved in " + directory);
+  // Keep the report outside the checkout so it never shows up as an untracked file.
+  const report = path.join(directory, "comparison.html");
+  const comparison = {pages, url: pages[0], directory, report};
   const config = path.join(directory, "capture.json");
   fs.writeFileSync(config, JSON.stringify({comparison}), {mode:0o600});
   const command = [process.execPath, __filename, config, "render-comparison"].map(shellQuote).join(" ");
-  const handoff = "\nAfter implementing and checking the UI, generate the side-by-side before your final reply. Run this local capture command with the app running:\n" +
+  const handoff = "\nAfter implementing and checking the UI, generate the before-and-after comparison before your final reply. Run this local capture command with the app running:\n" +
     command + "\nOn success, include a clickable Markdown file link to " + report +
     " in your reply and tell the user they can open it or drag the HTML file into their browser. If capture fails, report the error.";
   return {...comparison, handoff};
 }
 
-function finishComparison({ url, directory, report }, open = true) {
-  if (report && open && fs.existsSync(report)) return;
-  capturePage(url, directory, "after");
+// Older capture files hold a single url.
+const comparedPages = comparison => comparison.pages || [comparison.url];
+
+function finishComparison(comparison, open = true) {
+  const { directory, report } = comparison;
+  // The assistant may already have built the report; open it rather than capturing again.
+  if (report && open && fs.existsSync(report)) return openReport(report);
+  capturePage(comparedPages(comparison), directory, "after");
   return showComparison(directory, report, open);
 }
 
-function showComparison(directory, report = path.join(directory, "comparison.html"), open = true) {
-  fs.writeFileSync(
-    report,
-    '<!doctype html><meta charset="utf-8"><title>WebDevMulti comparison</title>' +
-      "<style>body{font:16px system-ui;margin:1.5rem;background:#191817;color:#fff4dc}h1{font-size:20px}main{display:flex;gap:1rem}figure{flex:1;min-width:0;margin:0}figcaption{padding:.75rem 0;color:#ffcf69}img{width:100%;border:1px solid #555}</style>" +
-      "<h1>WebDevMulti comparison</h1><main>" +
-      ["before", "after"]
-        .map(
-          (phase) =>
-            "<figure><figcaption>" +
-            (phase === "before" ? "Previous version" : "With Multi") +
-            '</figcaption><img alt="' +
-            phase +
-            '" src="' +
-            "data:image/png;base64," + fs.readFileSync(path.join(directory, phase + ".png")).toString("base64") +
-            '"></figure>',
-        )
-        .join("") +
-      "</main>",
-  );
+function openReport(report) {
   const opener = process.platform === "darwin" ? ["open", report]
     : process.platform === "win32" ? ["explorer.exe", report] : ["xdg-open", report];
-  if (open) spawnSync(opener[0], opener.slice(1), { stdio: "ignore" });
-  console.log(
-    "Previous version and With Multi · " +
-      require("node:url").pathToFileURL(report).href,
-  );
+  spawnSync(opener[0], opener.slice(1), { stdio: "ignore" });
+  console.log("Previous version and With Multi · " + require("node:url").pathToFileURL(report).href);
+}
+
+function showComparison(directory, report = path.join(directory, "comparison.html"), open = true) {
+  const config = path.join(directory, "capture.json");
+  const pages = comparedPages(JSON.parse(fs.readFileSync(config, "utf8")).comparison);
+  const image = (phase, index, view) => "data:image/webp;base64," +
+    fs.readFileSync(shotFile(directory, phase, index, view)).toString("base64");
+  // Shipped with both packages; the header falls back to the wordmark alone if it is missing.
+  const logoFile = path.join(__dirname, "logo-square.png");
+  const logo = fs.existsSync(logoFile) ? "data:image/png;base64," + fs.readFileSync(logoFile).toString("base64") : "";
+  const label = url => {
+    const {pathname, search} = new URL(url);
+    return pathname === "/" && !search ? "Home" : pathname + search;
+  };
+  // Freezing makes an unchanged page capture identically, so identical files mean no visual change.
+  const changed = index => viewports.some(view => !fs.readFileSync(shotFile(directory, "before", index, view))
+    .equals(fs.readFileSync(shotFile(directory, "after", index, view))));
+  const indexes = pages.map((_, index) => index);
+  const data = {
+    logo,
+    // Set MELITRA_COMPARE_DIFF=0 to leave the Changes view out of the report.
+    diff: process.env.MELITRA_COMPARE_DIFF !== "0",
+    pages: indexes.filter(changed).map(index => ({url: pages[index], label: label(pages[index]),
+      views: viewports.map(view => ({name: view.name, label: view.label, width: view.width,
+        before: image("before", index, view), after: image("after", index, view)}))})),
+  };
+  fs.writeFileSync(report, comparisonPage(data));
+  if (open) return openReport(report);
+  console.log("Previous version and With Multi · " + require("node:url").pathToFileURL(report).href);
+}
+
+// A standalone page that shows one full-size capture at a time. Flipping keeps
+// the scroll position, so the same spot can be compared before and after.
+function comparisonPage(data) {
+  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebDevMulti comparison</title>
+<style>
+/* Controls follow the Melitra landing page (apps/phone-demo/landing in melitra-product). */
+:root{color-scheme:light;--ink:#25241f;--muted:#75746c;--line:#e7e5df;--orange:#f4a00e;--cream:#fcfbf8;
+  --font:"DM Sans",system-ui,sans-serif;--display:"Outfit","DM Sans",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f0e8;color:var(--ink);font:14px/1.5 var(--font)}
+button,select{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,select:focus-visible{outline:3px solid #b77c26;outline-offset:3px}
+header{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;
+  padding:14px 28px;background:var(--cream);border-bottom:1px solid var(--line)}
+.title{display:flex;align-items:center;gap:14px;min-width:0}
+.brand{display:flex;align-items:center;gap:8px}
+.logo{display:block;width:28px;height:28px;border-radius:4px}
+.wordmark{font:600 21px var(--display);letter-spacing:-.5px}
+.divider{width:1px;height:22px;background:var(--line)}
+h1{margin:0;font:500 15px var(--font)}
+h1::after{content:".";color:var(--orange)}
+.url{display:block;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+/* Secondary matches the landing .analytics-choice. A selected width gets a ring. */
+.versions{display:flex;align-items:center}
+.control{display:flex;flex-direction:column;align-items:center;gap:6px}
+.control+.control{margin-left:-12px}
+/* Brand and title on the left; the controls push to the right edge. */
+.title+.control{margin-left:auto}
+/* Author display rules would otherwise override the hidden attribute. */
+[hidden]{display:none!important}
+.versions button{position:relative;border-radius:0;padding:8px 16px;font-size:13px;font-weight:550;transition:background .2s,box-shadow .2s}
+/* Adjacent buttons overlap by one pixel so each pair shares a single middle border. */
+.versions button+button{margin-left:-1px}
+.versions button:first-child{border-radius:8px 0 0 8px}
+.versions button:last-child,.versions button:has(+ button[hidden]:last-child){border-radius:0 8px 8px 0}
+.versions button:hover,.versions button:focus-visible,.versions button[aria-pressed=true]{z-index:1}
+.versions .secondary{border:1px solid #bcae95;background:transparent;color:#292318}
+.versions .secondary:hover{background:#efe9dd}
+.versions button[aria-pressed=true]{box-shadow:0 0 0 2px var(--cream),0 0 0 4px #25241f}
+/* The shown version takes the primary style (landing .amp-cta) instead of a ring. */
+#versions button[aria-pressed=true]{border-color:#f8a31a;background:#f8a31a;color:#000;box-shadow:none}
+#versions button[aria-pressed=true]:hover{background:#ef9810}
+select{appearance:none;max-width:260px;border:1px solid #bcae95;border-radius:8px;background:transparent;color:#292318;
+  padding:8px 34px 8px 14px;font-size:13px;font-weight:550;text-overflow:ellipsis;
+  background-image:linear-gradient(45deg,transparent 50%,#292318 50%),linear-gradient(135deg,#292318 50%,transparent 50%);
+  background-position:right 18px top 55%,right 13px top 55%;background-size:5px 5px;background-repeat:no-repeat}
+select:hover{background-color:#efe9dd}
+.hint{color:#9b907f;font-size:11px;white-space:nowrap}
+kbd{font:inherit;font-weight:600;color:#605747}
+main{padding:10px 28px 28px}
+/* The note always keeps its line, so text appearing in it never pushes the image down. */
+#note{max-width:1440px;height:20px;margin:0 auto 10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  color:var(--muted);font-size:13px;line-height:20px;text-align:center}
+#unchanged:empty{display:none}
+#unchanged{max-width:1440px;margin:0 auto 12px;color:#9b907f;font-size:12px;text-align:center}
+#shot,#changes{display:block;margin:0 auto;max-width:100%;height:auto;cursor:pointer;background:#fff;
+  border:1px solid #e5dfd4;border-radius:12px;box-shadow:0 8px 22px #51432b10}
+#shot.after{border-color:#e5b660}
+#changes{position:relative;overflow:hidden;border-color:#e0218a}
+#changes canvas{display:block;width:100%;height:auto}
+/* Pink stripes over the changed pixels keep their real colors visible, with a light pink shimmer
+   passing over them. The mask is exactly the set of changed pixels. */
+.sheen{position:absolute;inset:0;pointer-events:none;mask-size:100% 100%;-webkit-mask-size:100% 100%;
+  background:linear-gradient(110deg,transparent 12%,#ff8fc81f 32%,#ffb3d940 50%,#ff8fc81f 68%,transparent 88%) 0 0/300% 100% no-repeat,
+    repeating-linear-gradient(135deg,#e0218a8c 0 5px,transparent 5px 11px),#e0218a1f;
+  animation:sheen 12s ease-in-out infinite}
+@keyframes sheen{from{background-position:100% 0,0 0,0 0}to{background-position:0 0,0 0,0 0}}
+@media(prefers-reduced-motion:reduce){.sheen{animation:none;background:repeating-linear-gradient(135deg,#e0218a8c 0 5px,transparent 5px 11px),#e0218a1f}}
+</style>
+<header>
+  <div class="title"><span class="brand"><img class="logo" id="logo" alt="" hidden><span class="wordmark">melitra</span></span><span class="divider"></span>
+    <div><h1>WebDevMulti comparison</h1><span class="url" id="url"></span></div></div>
+  <div class="control" id="pageControl" hidden>
+    <select id="page" aria-label="Page"></select>
+    <span class="hint"><kbd>←</kbd> <kbd>→</kbd> page</span>
+  </div>
+  <div class="control">
+    <div class="versions" id="versions" role="group" aria-label="Version">
+      <button class="secondary" data-phase="before">Previous version</button><button class="secondary" data-phase="after">With Multi</button><button class="secondary" data-phase="changes" hidden>Changes</button>
+    </div>
+    <span class="hint"><kbd>Space</kbd> or click flips<span id="changesHint" hidden> · <kbd>C</kbd> changes</span></span>
+  </div>
+  <div class="control">
+    <div class="versions" role="group" aria-label="Width" id="views"></div>
+    <span class="hint"><kbd>D</kbd> desktop · <kbd>M</kbd> mobile</span>
+  </div>
+</header>
+<main><p id="unchanged"></p><p id="note" aria-live="polite"></p><img id="shot" alt=""><div id="changes" hidden><canvas></canvas><div class="sheen"></div></div></main>
+<script>
+const data = ${json};
+const empty = !data.pages.length;
+let phase = "after", pageIndex = 0, viewName = empty ? "" : data.pages[0].views[0].name;
+const shot = document.getElementById("shot"), changesView = document.getElementById("changes");
+const canvas = changesView.querySelector("canvas"), sheen = changesView.querySelector(".sheen");
+const note = document.getElementById("note"), select = document.getElementById("page");
+const changesButton = document.querySelector('[data-phase="changes"]');
+if (data.logo) Object.assign(document.getElementById("logo"), {src: data.logo, hidden: false});
+if (data.pages.length > 1) {
+  document.getElementById("pageControl").hidden = false;
+  data.pages.forEach((p, i) => select.add(new Option(p.label, i)));
+}
+// Unchanged pages are left out; say so only when nothing is left to show.
+if (empty) document.getElementById("unchanged").textContent = "None of the compared pages changed visually.";
+const views = document.getElementById("views");
+for (const v of empty ? [] : data.pages[0].views) {
+  const b = document.createElement("button");
+  b.className = "secondary"; b.textContent = v.label; b.dataset.view = v.name; views.append(b);
+}
+const current = () => data.pages[pageIndex].views.find(v => v.name === viewName);
+
+// Changes view: pixels that differ are marked pink over a faded copy of the new
+// version. It is offered only when both captures have the same size, and it is
+// withheld when so much moved that the marks would not mean much.
+const changeCache = new Map();
+const changeLimit = 0.35;
+async function changes(view) {
+  const key = pageIndex + ":" + view.name;
+  if (!changeCache.has(key)) changeCache.set(key, (async () => {
+    const load = src => { const img = new Image(); img.src = src; return img.decode().then(() => img); };
+    const [a, b] = await Promise.all([load(view.before), load(view.after)]);
+    if (a.naturalWidth !== b.naturalWidth || a.naturalHeight !== b.naturalHeight) return {same: false};
+    const w = a.naturalWidth, h = a.naturalHeight, out = document.createElement("canvas");
+    out.width = w; out.height = h;
+    const ctx = out.getContext("2d", {willReadFrequently: true});
+    // The mask holds only the changed pixels, so the sheen can sweep across them alone.
+    const mask = document.createElement("canvas"), maskCtx = mask.getContext("2d");
+    mask.width = w; mask.height = h;
+    const scratch = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
+    scratch.canvas.width = w;
+    let changed = 0;
+    // Work in strips so a full-length page never needs all its pixels in memory at once.
+    for (let y = 0; y < h; y += 512) {
+      const rows = Math.min(512, h - y);
+      scratch.canvas.height = rows;
+      scratch.drawImage(a, 0, y, w, rows, 0, 0, w, rows);
+      const before = scratch.getImageData(0, 0, w, rows).data;
+      scratch.drawImage(b, 0, y, w, rows, 0, 0, w, rows);
+      const strip = scratch.getImageData(0, 0, w, rows), after = strip.data;
+      const marks = maskCtx.createImageData(w, rows), marked = marks.data;
+      for (let i = 0; i < after.length; i += 4) {
+        // Ignore the small differences that WebP compression adds.
+        const moved = Math.max(Math.abs(after[i] - before[i]), Math.abs(after[i + 1] - before[i + 1]),
+          Math.abs(after[i + 2] - before[i + 2])) > 40;
+        // Changed pixels keep their real color; the rest is softened so the highlight stands out.
+        if (moved) { changed++; marked[i + 3] = 255; }
+        else for (let c = 0; c < 3; c++) after[i + c] = after[i + c] * 0.4 + 153;
+      }
+      ctx.putImageData(strip, 0, y);
+      maskCtx.putImageData(marks, 0, y);
+      await new Promise(r => setTimeout(r));
+    }
+    // The overlay stops exactly at the changed pixels.
+    const maskUrl = changed ? URL.createObjectURL(await new Promise(r => mask.toBlob(r))) : "";
+    return {same: true, ratio: changed / (w * h), canvas: out, maskUrl};
+  })());
+  return changeCache.get(key);
+}
+
+async function showChanges(view) {
+  note.textContent = "Marking changes…";
+  const result = await changes(view);
+  if (phase !== "changes" || current() !== view) return;
+  if (!result.same || result.ratio > changeLimit) {
+    note.textContent = result.same
+      ? "Too much of this page moved to mark changes reliably. Flip between the versions instead."
+      : "The two versions have different heights, so changes cannot be marked. Flip between the versions instead.";
+    changesView.hidden = true; shot.hidden = false; shot.src = view.after; shot.className = "after";
+    return;
+  }
+  note.textContent = result.ratio ? "Pink highlights what changed · " +
+    (result.ratio * 100).toFixed(result.ratio < 0.01 ? 2 : 1) + "% of this page" : "No visible changes at this width.";
+  canvas.width = result.canvas.width; canvas.height = result.canvas.height;
+  canvas.getContext("2d").drawImage(result.canvas, 0, 0);
+  changesView.style.width = view.width + "px";
+  const mask = result.maskUrl ? "url(" + result.maskUrl + ")" : "none";
+  sheen.style.maskImage = sheen.style.webkitMaskImage = mask;
+  sheen.hidden = !result.maskUrl;
+  shot.hidden = true; changesView.hidden = false;
+}
+
+function render() {
+  if (empty) {
+    for (const c of document.querySelectorAll("header .control")) c.hidden = true;
+    shot.hidden = true;
+    return;
+  }
+  const page = data.pages[pageIndex], view = current();
+  document.getElementById("url").textContent = page.url;
+  select.value = pageIndex;
+  changesButton.hidden = document.getElementById("changesHint").hidden = !data.diff;
+  if (phase === "changes" && data.diff) showChanges(view);
+  else {
+    note.textContent = "";
+    changesView.hidden = true; shot.hidden = false;
+    shot.src = view[phase];
+    shot.style.width = view.width + "px";
+    shot.className = phase;
+    shot.alt = (phase === "before" ? "Previous version" : "With Multi") + ", " + page.label + ", " + view.label.toLowerCase() + " width";
+  }
+  for (const b of document.querySelectorAll("[data-phase]")) b.setAttribute("aria-pressed", b.dataset.phase === phase);
+  for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === viewName);
+  // Keyboard focus follows the selection, so the focus outline never stays on the unselected button.
+  const focused = document.activeElement;
+  if (focused?.dataset.phase) document.querySelector('[data-phase="' + phase + '"]').focus();
+  else if (focused?.dataset.view) document.querySelector('[data-view="' + viewName + '"]').focus();
+}
+// Space and clicks step through the buttons in order: Previous version, With Multi, Changes.
+const flip = () => {
+  const order = data.diff ? ["before", "after", "changes"] : ["before", "after"];
+  phase = order[(order.indexOf(phase) + 1) % order.length];
+  render();
+};
+const choose = name => { if (!empty && data.pages[pageIndex].views.some(v => v.name === name)) viewName = name; render(); };
+function goToPage(index) {
+  if (index < 0 || index >= data.pages.length || index === pageIndex) return;
+  pageIndex = index; scrollTo(0, 0); render();
+}
+select.addEventListener("change", () => goToPage(Number(select.value)));
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  // A mouse click leaves no focus behind; the selected button's ring already shows the state.
+  if (b && e.detail) b.blur();
+  if (b?.dataset.phase) { phase = b.dataset.phase; render(); }
+  else if (b?.dataset.view) choose(b.dataset.view);
+  else if (e.target === shot || changesView.contains(e.target)) flip();
+});
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // ← and → change page everywhere, including on the page list, which ignores them on macOS.
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    e.preventDefault();
+    goToPage(pageIndex + (e.key === "ArrowLeft" ? -1 : 1));
+    return;
+  }
+  // The page list keeps its own keys, such as Space to open it.
+  if (e.target === select) return;
+  if (e.key === " ") { e.preventDefault(); flip(); }
+  else if ((e.key === "c" || e.key === "C") && data.diff) { phase = phase === "changes" ? "after" : "changes"; render(); }
+  else if (e.key === "d" || e.key === "D") choose("desktop");
+  else if (e.key === "m" || e.key === "M") choose("mobile");
+});
+render();
+</script>
+</html>
+`;
 }
 
 async function wizard(options) {
@@ -1001,7 +1386,8 @@ async function main(projectPath, preview, cli, guided = false, chooseFolder = fa
     rl.close();
   }
 }
-module.exports = { main, wizard, captureBaseline, finishComparison, comparisonSetup, assistantBinary, showComparison };
+module.exports = { main, wizard, captureBaseline, finishComparison, comparisonSetup, assistantBinary, showComparison,
+  comparePages, comparisonPage, freezeScript };
 if (require.main === module) {
   const [location, mode, ...cli] = process.argv.slice(2);
   if (mode === "baseline") {
