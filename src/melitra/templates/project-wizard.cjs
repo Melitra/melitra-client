@@ -378,6 +378,9 @@ async function guidedSources(track, project, multi, building, directory, ask, ta
 
 // The first step says what to review. Names go to the coding assistant, which finds the files
 // and what they use. File paths are sent as given. A local link adds what the running page shows.
+// Melitra opens the first website named in a question. Code spans around anything that looks like
+// an address, such as session.ts, keep it from being read as one.
+const shieldLinks = (text) => text.replace(/(?:[\w-]+\.)+[a-z]{2,63}(?::\d+)?(?:[/?#][^\s,`]*)?/gi, (m) => "`" + m + "`");
 const localLinkInText = /\bhttps?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w-]+\.(?:local|localhost|test))\b/i;
 const localLink = /^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[\w-]+\.(?:local|localhost|test))(?::\d+)?(?:[/?#]|$)/i;
 
@@ -452,7 +455,10 @@ async function selectTarget(project, ask, directory, track) {
       }
     }
     console.log("✓ What to review — " + text);
-    return {text, files: [...new Set(files)], pages};
+    // Names, not links or files already sent, tell the Multi what to look at.
+    const focus = entries.filter((e) => !/^https?:\/\//i.test(e) &&
+      !fs.statSync(path.isAbsolute(e) ? e : path.join(project.cwd, e), { throwIfNoEntry: false })?.isFile());
+    return {text, files: [...new Set(files)], pages, focus: shieldLinks(focus.join(", "))};
   }
 }
 
@@ -1443,13 +1449,14 @@ async function projectFlow({
       console.log("Choose the files for " + JSON.stringify(target.text) + " in the steps below, or paste their paths.");
     const groups = discovery.groups ?? await selectSources(track, project, ask, directory, multi, guided);
     if (target.files.length) groups.unshift({title: "What to review", selected: target.files});
-    return await finishProject({reviewQuestion: discovery.question, groups, project, track, building, multi, preview, cli, ask, close, guided, pages: target.pages});
+    return await finishProject({reviewQuestion: discovery.question, groups, project, track, building, multi, preview, cli, ask, close, guided,
+      pages: target.pages, focus: target.focus});
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }
 
-async function finishProject({reviewQuestion, groups, project, track, building, multi, preview, cli, ask, close, guided, pages = [], summary}) {
+async function finishProject({reviewQuestion, groups, project, track, building, multi, preview, cli, ask, close, guided, pages = [], summary, focus = ""}) {
   section("Selected sources · " + multi);
   for (const g of groups.filter((g) => g.selected.length))
     console.log("  ✓ " + g.title + " · " + g.selected.map(sourceLabel).join(", "));
@@ -1485,7 +1492,8 @@ async function finishProject({reviewQuestion, groups, project, track, building, 
   // in the question and cannot reach one on this computer, so local links belong in What to review.
   while (!building && ([...question].length > maxQuestionLength || localLinkInText.test(question))) {
     console.log(localLinkInText.test(question)
-      ? "Remove the local link from the question. The Multi cannot open your computer's pages. Enter the link at What to review instead, which sends what the page shows."
+      ? "Remove the local link from the question. The Multi cannot open pages on your computer." +
+        (track === web ? " Enter the link at What to review instead, which sends what the page shows." : "")
       : "Keep the review question to " + maxQuestionLength.toLocaleString("en-US") + " characters. It has " +
         [...question].length.toLocaleString("en-US") + ". Put details in the sources instead.");
     question = (await ask("What would you like " + multi + " to review? ")).trim();
@@ -1572,6 +1580,7 @@ async function finishProject({reviewQuestion, groups, project, track, building, 
           .join(", "),
     )
     .join("\n") +
+    (focus ? "\nFocus: " + focus : "") +
     (summary ? "\nThe source that starts with \"Summary of\" condenses the checkout files above. It was written by " +
       summary.assistant + " because they are too long to send whole. Cite its file paths and line numbers." : "");
   const prompt =
@@ -1589,7 +1598,7 @@ async function finishProject({reviewQuestion, groups, project, track, building, 
     const remaining = groups.map(g => ({ ...g, selected: g.selected.filter(n => !binaryFiles.includes(n)) }));
     const canOmit = binaryFiles.length && remaining.some(g => g.selected.length);
     const reviewRemaining = () => finishProject({reviewQuestion: question, groups: remaining, project, track,
-      building, multi, preview, cli, ask, close, guided, pages, summary});
+      building, multi, preview, cli, ask, close, guided, pages, summary, focus});
     if (canOmit) instructions("Type t to review without binary attachments: " + binaryFiles.map(sourceLabel).join(", "));
     const confirmReview = async () => (await ask("Send these sources for feedback using one credit? [y/N] ", {
       hint: "Send these sources for feedback using one credit? [y/N]",

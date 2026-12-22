@@ -334,7 +334,7 @@ console.log("Tokens: --ink is #000 at src/tokens.css:1.");`, { mode: 0o755 });
   writeFileSync(client, `const fs = require("node:fs"), args = process.argv.slice(2);
     fs.writeFileSync(${JSON.stringify(join(root, "sent.json"))}, JSON.stringify(args.map(a => fs.existsSync(a) ? [a, fs.readFileSync(a, "utf8")] : a)));
     console.log(JSON.stringify({answer: "Use the ink token."}));`);
-  const input = ["2", "", "3", "src/tokens.css, src/small.css", "s", "s", "x".repeat(2001), "Review http://localhost:3000/ on mobile", "Do the tokens cover the header?", "", "y"];
+  const input = ["2", "header in app.tsx", "3", "src/tokens.css, src/small.css", "s", "s", "x".repeat(2001), "Review http://localhost:3000/ on mobile", "Do the tokens cover the header?", "", "y"];
   const lines = [];
   t.mock.method(console, "log", (...args) => lines.push(args.join(" ")));
   await wizardModule.wizard({ projectPath: root, cli: [process.execPath, client], close() {},
@@ -349,4 +349,5 @@ console.log("Tokens: --ink is #000 at src/tokens.css:1.");`, { mode: 0o755 });
   assert.match(sent[2], /condenses the checkout files above/);
   assert.ok(lines.some((l) => l.startsWith("Remove the local link from the question.")));
   assert.match(sent[2], /Design system: `src\/tokens\.css`, `src\/small\.css`/);
+  assert.match(sent[2], /\nFocus: header in `app\.tsx`\n/);
 });
