@@ -311,7 +311,7 @@ async function discoverSources(host, project, multi, topic, track, directory, ta
         name.split(/[\\/]/).some(part => part === ".." || part.startsWith(".")) ||
         !track.some((_, i) => allowed(track, i, name)) || !printable(row.reason)) continue;
     try {
-      if (project.resolve(name) !== path.resolve(project.cwd, name)) continue;
+      if (project.resolve(name) !== path.resolve(project.cwd, name) || imageTooLarge(project.resolve(name))) continue;
     } catch { continue; }
     picks.set(name, row.reason.slice(0, 240));
     if (picks.size === 8) break;
@@ -563,6 +563,10 @@ async function selectSources(track, project, ask, directory, multi, guided) {
           (project.names.includes(name) ||
             (localPath &&
               fs.statSync(localPath, { throwIfNoEntry: false })?.isFile()));
+        if (selectable && imageTooLarge(localPath)) {
+          problem = imageTooLargeMessage(entry);
+          break;
+        }
         if (
           !name ||
           !printable(name) ||
@@ -1317,6 +1321,11 @@ async function wizard(options) {
 }
 
 const binaryReviewFile = /\.(?:png|webp|docx?|pdf)$/i;
+// The review model refuses larger images.
+const maxImageBytes = 3_750_000;
+const imageTooLarge = (file) => /\.(?:png|webp)$/i.test(file) &&
+  (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > maxImageBytes;
+const imageTooLargeMessage = (name) => name + " is larger than 3.75 MB. Choose a smaller image or export it at a lower size.";
 
 // Leave room for the filename and evidence label added by either CLI.
 function reviewFiles(prompt, paths, directory) {
@@ -1333,6 +1342,7 @@ function reviewFiles(prompt, paths, directory) {
       binaryBytes += size;
       if (!size || binaryBytes > 4 * 1024 * 1024)
         throw Error("Choose nonempty attachments totaling at most 4 MiB.");
+      if (imageTooLarge(file)) throw Error(imageTooLargeMessage(name));
       continue;
     }
     // Only the first prompt's worth of characters can ever be included.

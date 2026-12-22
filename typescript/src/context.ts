@@ -33,6 +33,8 @@ export interface ReviewFile {
   data: string;
 }
 
+const maxImageBytes = 3_750_000;
+
 export type ReviewInput = ReviewFile | ReviewFile[];
 
 export function attach(
@@ -57,6 +59,9 @@ export function attach(
       binaryBytes += stat.size;
       if (!stat.isFile() || !stat.size || binaries.length >= 5 || binaryBytes > 4 * 1024 * 1024)
         throw new Error("Choose up to five nonempty attachments totaling 4 MiB.");
+      // The review model refuses larger images, so they are stopped here with a clear reason.
+      if ((format === "png" || format === "webp") && stat.size > maxImageBytes)
+        throw new Error(basename(path) + " is larger than 3.75 MB. Choose a smaller image or export it at a lower size.");
       const bytes = readFileSync(path);
       binaries.push({ format, data: bytes.toString("base64") });
       question = check(question + "\n\nFile " + JSON.stringify(basename(path)) +

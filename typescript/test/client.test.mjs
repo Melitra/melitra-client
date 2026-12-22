@@ -156,3 +156,17 @@ test("pinned grants and caller-funded templates use different credentials and en
   });
   assert.equal(p.status, 0, p.stderr);
 });
+
+test("images over 3.75 MB are refused before sending", async (t) => {
+  const { attach } = await import("../dist/context.js");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(join(tmpdir(), "melitra-image-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const png = Buffer.from("89504e470d0a1a0a", "hex");
+  writeFileSync(join(dir, "big.png"), Buffer.concat([png, Buffer.alloc(3_750_001 - png.length)]));
+  writeFileSync(join(dir, "ok.png"), Buffer.concat([png, Buffer.alloc(3_750_000 - png.length)]));
+  assert.throws(() => attach("Review it.", [join(dir, "big.png")]), /big\.png is larger than 3\.75 MB/);
+  assert.doesNotThrow(() => attach("Review it.", [join(dir, "ok.png")]));
+});
