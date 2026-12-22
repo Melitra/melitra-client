@@ -15,6 +15,9 @@ TOKEN = "amp_trial_" + "x" * 43
 @pytest.fixture
 def invoke(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(share, "ROOT", tmp_path)
+    # Scripted stdin cannot drive full-screen prompts, which read the real terminal.
+    # Without this, results depend on the TERM of the shell running the tests.
+    monkeypatch.setenv("TERM", "dumb")
     monkeypatch.setattr(ui, "message_prompt", lambda label, suggestion=None, **kwargs: ui.prompt(label))
     request = Mock(return_value={"response": "Try a smaller change."})
     monkeypatch.setattr(share, "request", request)
