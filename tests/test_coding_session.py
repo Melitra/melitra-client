@@ -21,18 +21,21 @@ def test_team_shares_each_turn_and_reviews_only_once(monkeypatch, host):
             return coding_session.session_review(host, {"hook_event_name": name, "session_id": "room", **values}, state)
         event("UserPromptSubmit", prompt="Build a food app.", turn_id="1")
         result = event("Stop", last_assistant_message="I propose moderation.", turn_id="1", tool_output="private")
-        context = result["reason"] if host == "codex" else result["hookSpecificOutput"]["additionalContext"]
+        assert "decision" not in result
+        context = result["systemMessage"] if host == "codex" else result["hookSpecificOutput"]["additionalContext"]
         assert "Use a queue." in context
         assert "one-line recommendation" in ask.call_args.args[2]
         assert "Why, How, and Next steps" in ask.call_args.args[2]
         assert context == f"Multi replies\n\nChiefTechnicalMulti\n{body}\n\nWebDevMulti\n{body}"
         assert event("Stop", last_assistant_message="The queue is ready.", turn_id="1", stop_hook_active=True) == {}
-        event("UserPromptSubmit", prompt="Now support offline reviews.", turn_id="2")
+        next_turn = event("UserPromptSubmit", prompt="Now support offline reviews.", turn_id="2")
+        if host == "codex":
+            assert body in next_turn["hookSpecificOutput"]["additionalContext"]
         event("Stop", last_assistant_message="Here is my offline design.", turn_id="2")
         assert ask.call_count == 4
         for text in ("The queue is ready.", "Use a queue.", "Now support offline reviews.", "Here is my offline design."):
             assert text in ask.call_args.args[2]
-        event("UserPromptSubmit", prompt="Keep this local.", turn_id="3")
+        assert event("UserPromptSubmit", prompt="Keep this local.", turn_id="3") == {}
         assert event("Stop", last_assistant_message="private", turn_id="3") == {}
         assert ask.call_count == 4
     assert all("private" not in call.args[2] for call in ask.call_args_list)
@@ -169,3 +172,23 @@ def test_two_assistants_cannot_join_together_or_in_separate_invites():
     for members, names in [([], "claude, codex"), ([InstalledMulti("codex", "Codex")], "Claude Code")]:
         with pytest.raises(ValueError, match="Choose one coding assistant"):
             session._membership(members, "/invite", names, [])
+
+
+@pytest.mark.parametrize("consent", ["", "n", "y"])
+def test_assistant_choice_never_falls_through_to_multi_chat(monkeypatch, tmp_path, consent):
+    from melitra import session
+    prompts = iter(["2", consent])
+    monkeypatch.setattr(coding_session.ui, "prompt", lambda _: next(prompts))
+    launch = Mock(return_value=False)
+    chat = Mock()
+    monkeypatch.setattr(coding_session, "launch", launch)
+    monkeypatch.setattr(session, "run_session", chat)
+    review = {"cwd": str(tmp_path), "reviewer":{"revision_id":"skill_"+"a"*32,"kind":"owned","name":"Reviewer"},
+              "feedback":"Keep the input boundary.", "question":"Review ingestion.", "task":"Implement it."}
+    coding_session.continue_review(review, display=False)
+    if consent == "y":
+        assert launch.call_args.args[0] == "codex"
+        assert launch.call_args.args[2] == review["task"]
+    else:
+        launch.assert_not_called()
+    chat.assert_not_called()

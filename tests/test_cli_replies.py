@@ -36,3 +36,33 @@ def test_redirected_reply_keeps_source(capsys):
     answer = r"\> \*\*Example\*\*" + "\n## Why\nEvidence."
     replies.show_reply(answer)
     assert capsys.readouterr().out == answer + "\n"
+
+
+def test_actions_first_and_repeated_disclosures_toggle_independently(monkeypatch, capsys):
+    monkeypatch.setattr(replies, "interactive", lambda: True)
+    monkeypatch.setenv("NO_COLOR", "1")
+    keys = iter(["2", ""])
+    frames = []
+    def read(_):
+        frames.append(capsys.readouterr().out)
+        return next(keys)
+    monkeypatch.setattr("builtins.input", read)
+    replies.show_reply("## Note one\n**Why:** First reason\n## Note two\n- **How to fix:** Second detail\n## Next steps\nRun tests.")
+    assert frames[0].index("Next steps") < frames[0].index("Note one")
+    assert "Run tests." in frames[0] and "Note two" in frames[0]
+    assert "Second detail" not in frames[0] and "Second detail" in frames[1]
+    assert "First reason" not in frames[1]
+
+
+def test_feedback_questions_precede_folded_notes(monkeypatch, capsys):
+    monkeypatch.setattr(replies, "interactive", lambda: True)
+    frames = []
+    keys = iter(["1", ""])
+    def read(_):
+        frames.append(capsys.readouterr().out)
+        return next(keys)
+    monkeypatch.setattr("builtins.input", read)
+    replies.show_reply("## Supporting notes\nImplementation detail.\n## Questions for you\nWhere?\n## Next steps\nTrace parsing.")
+    assert frames[0].index("Trace parsing.") < frames[0].index("Where?") < frames[0].index("▸ Supporting notes [1]")
+    assert "Implementation detail." not in frames[0]
+    assert "Implementation detail." in frames[1]

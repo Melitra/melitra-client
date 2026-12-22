@@ -1,3 +1,4 @@
+import { uploadBuildSources } from "./build-sources.js";
 import { builder } from "./access.js";
 import { record, type Data } from "./http.js";
 const stageNames: Record<string, string> = {
@@ -5,13 +6,15 @@ const stageNames: Record<string, string> = {
   interview: "awaiting_answers",
   preview: "ready_for_vibe",
 };
-export async function authorize() {
-  const access = record(await builder("/v1/studio/access?stage=login"));
+export async function authorize(stage = "login") {
+  const access = record(await builder("/v1/studio/access?stage=" + stage));
   if (
     access.authorized !== true ||
     !["own", "melitra"].includes(String(access.compute_mode))
   )
     throw new Error("Run melitra login and select a compute mode.");
+  if (stage === "sources" && access.compute_mode !== "melitra")
+    throw new Error("Continue with the Builder plugin for own compute.");
 }
 function rows(value: unknown) {
   if (!Array.isArray(value)) throw new Error("Invalid Studio listing.");
@@ -20,12 +23,15 @@ function rows(value: unknown) {
 export async function buildStep(
   step: string | undefined,
   name: string | undefined,
+  files: string[] = [],
+  maxCredits = 0,
 ): Promise<Data> {
   if (
     !step ||
     ![
       "list",
       "create",
+      "sources",
       "status",
       "scorecard",
       "share",
@@ -35,7 +41,7 @@ export async function buildStep(
     throw new Error("Unsupported build step.");
   if (step !== "list" && !name?.trim())
     throw new Error("Supply a workspace name.");
-  await authorize();
+  await authorize(step === "sources" ? "sources" : "login");
   const balance = record(await builder("/v1/studio/credits"));
   if (balance.plan === "free")
     throw new Error(
@@ -56,9 +62,11 @@ export async function buildStep(
     multi_id: ws.multi_id ?? ws.id.replace(/^ws_/, "multi_"),
   };
   if (step === "create") return result;
-  const artifacts = rows(
+  const inventory = rows(
     await builder("/workspaces/" + ws.id + "/artifacts"),
-  ).filter((r) => r.name === "amp-companion.json");
+  );
+  if (step === "sources") return uploadBuildSources(ws, inventory, files, maxCredits);
+  const artifacts = inventory.filter((r) => r.name === "amp-companion.json");
   if (
     artifacts.length !== 1 ||
     !/^artifact_[a-f0-9]{32}$/.test(String(artifacts[0].id))

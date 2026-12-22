@@ -62,3 +62,16 @@ test("preview can run before login and never spends credits", () => {
   assert.match(JSON.parse(result.stdout).prompt, /Review this/);
   assert.equal(JSON.parse(result.stdout).website_url, "https://example.org/plans");
 });
+
+test("ask previews binary attachments locally without including the encoded contents", (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "melitra-file-"));
+  t.after(() => rmSync(folder, {recursive: true, force: true}));
+  const path = join(folder, "report.pdf");
+  writeFileSync(path, "%PDF-1.5");
+  const result = spawnSync(process.execPath, [cli, "ask", "Review", "--file", path, "--preview-only", "--json"], {
+    env: {...process.env, HOME: folder}, encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(JSON.parse(result.stdout).prompt, /report\.pdf.*8 bytes/);
+  assert.doesNotMatch(result.stdout, /JVBERi0xLjU=/);
+});

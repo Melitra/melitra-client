@@ -5,6 +5,7 @@ import sqlite3
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 
@@ -24,7 +25,7 @@ _TASK = ("I am building a food review web app. I want to design it so users can 
          "and I will be able to moderate and upload the reviews quickly. Help me ")
 
 
-def choose_team(host, catalog, *, guided=False):
+def choose_team(host, catalog, *, guided=False, project_task=None):
     featured = (SPONSORED_MULTI_NAME, WEB_DEV_MULTI_NAME)
     options = sorted(catalog, key=lambda row: featured.index(row["name"]) if row["name"] in featured else len(featured))
     if not options:
@@ -61,7 +62,7 @@ def choose_team(host, catalog, *, guided=False):
         actions.append("prototype a single page for it")
     if any(row["name"] not in featured for row in team):
         actions.append("plan how to test the review and moderation workflow with local users")
-    return launch(host, team, _TASK + " and ".join(actions) + ".", guided=guided)
+    return launch(host, team, project_task or _TASK + " and ".join(actions) + ".", guided=guided)
 
 
 def _replies_plugin(directory):
@@ -77,8 +78,80 @@ def _replies_plugin(directory):
     return plugin
 
 
-def launch(host, team, suggestion, *, guided=False):
+def continue_review(review, *, guided=False, display=True):
+    from .discovery import InstalledMulti
+    from .session import run_session
+
+    from .replies import show_reply
+    from .terminal import GOLD, MINT, PURPLE, paint
+    reviewer = review["reviewer"]
+    if display:
+        print(paint(reviewer["name"] + " feedback", GOLD))
+        show_reply(review["feedback"])
+    team = [{"id": reviewer["revision_id"], "name": reviewer["name"], "kind": reviewer["kind"]}]
+    print(f"Multiplayer session · {reviewer['name']} · {review['cwd']}")
+    print("1  Open Claude Code with this feedback\n2  Open Codex with this feedback\n3  Stay in Melitra with the Multi")
+    while True:
+        choice = ui.guide_answer(ui.framed_choice("Choose a participant [3], or q to finish:", "Enter Multi only · q finish · /menu")).lower()
+        if choice in ("q", "1", "2", "3", ""):
+            break
+    if choice == "q":
+        return
+    original = Path.cwd()
+    try:
+        os.chdir(review["cwd"])
+        if choice in ("1", "2"):
+            host = "claude" if choice == "1" else "codex"
+            if guided:
+                ui.intro_progress(5)
+            def highlight(text, tone):
+                indexed = "256color" in os.getenv("TERM", "") or os.getenv("TERM_PROGRAM") == "Apple_Terminal"
+                palette = {GOLD: "38;5;214", MINT: "38;5;79", PURPLE: "38;5;141"} if indexed else {
+                    GOLD: "93", MINT: "92", PURPLE: "95",
+                }
+                return paint(text, palette[tone]) if sys.stdout.isatty() else text
+
+            folder = str(Path.cwd())
+            print("\n" + highlight("◆ IMPLEMENTATION", GOLD) + " · " +
+                  highlight(folder if folder.isprintable() else ascii(folder), MINT))
+            print(highlight(f"{HOSTS[host]} will receive the question and feedback, "
+                            "implement the applicable changes here, and run project checks.", MINT))
+            print(highlight(f"{reviewer['name']} can review each shared turn for ", PURPLE) +
+                  highlight("one credit.", GOLD) + "\n")
+            consent = "Proceed with implementation? [y/N]"
+            answer = ui.framed_choice(consent, "y start · Enter decline · /menu")
+            if ui.guide_answer(answer).lower() in ("y", "yes"):
+                comparison = None
+                script = Path(__file__).parent / "templates" / "project-wizard.cjs"
+                with TemporaryDirectory() as folder:
+                    data = Path(folder) / "comparison.json"
+                    if review.get("comparePage"):
+                        subprocess.run(["node", str(script), str(Path.cwd()), "auto-baseline", str(data)], check=True)
+                        if data.exists():
+                            comparison = json.loads(data.read_text())
+                            if comparison == "/menu":
+                                raise ui.OpenMenu
+                            print("The assistant will link the finished comparison in its reply.")
+                    task = review["task"] + (comparison["handoff"] if comparison else "")
+                    started = launch(host, team, task, guided=guided, implement=True)
+                    if started and comparison:
+                        data.write_text(json.dumps({"comparison": comparison}))
+                        subprocess.run(["node", str(script), str(data), "compare"], check=True)
+            return
+        amp = InstalledMulti("template/" + reviewer["revision_id"], reviewer["name"],
+                             published_template_only=reviewer["kind"] != "owned")
+        return run_session(amp, initial_turns=[{"role":"user", "content":review["question"]},
+                                              {"role":"assistant", "content":review["feedback"]}])
+    finally:
+        os.chdir(original)
+
+
+def launch(host, team, suggestion, *, guided=False, implement=False):
     binary = shutil.which(host)
+    if not binary and host == "codex" and sys.platform == "darwin":
+        bundled = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex")
+        if bundled.is_file() and os.access(bundled, os.X_OK):
+            binary = str(bundled)
     if not binary:
         status(f"Install {HOSTS[host]} to launch a coding session.")
         return
@@ -86,11 +159,11 @@ def launch(host, team, suggestion, *, guided=False):
         status("Multi participation is off. Enable it in melitra settings to start a team session.")
         return
     task_args = []
-    if host == "codex":
+    if host == "codex" or implement:
         print(f"Start {HOSTS[host]} in {Path.cwd()}. Your selected Multis will receive each shared message, "
               f"the assistant’s reply, and recent conversation. Up to {len(team)} of your credits per turn.")
         print("If Codex requests hook trust, review the Melitra hook in /hooks to enable feedback.")
-        task = ui.guide_answer(ui.template_question(suggestion, session=True))
+        task = suggestion if implement else ui.guide_answer(ui.template_question(suggestion, session=True))
         if not task:
             return
         if not decide("@Melitra " + task, "manual", None).contribute:
@@ -100,7 +173,8 @@ def launch(host, team, suggestion, *, guided=False):
         task_args = ["--", task]
     with TemporaryDirectory(prefix="melitra-session-") as directory:
         state = Path(directory) / "review.json"
-        state.write_text(json.dumps({"suggestion": suggestion, "columns": shutil.get_terminal_size().columns,
+        state.write_text(json.dumps({"suggestion": suggestion, "implementing":implement, "columns": shutil.get_terminal_size().columns,
+                                     "owned": [row["id"] for row in team if row.get("kind") == "owned"],
                                      "team": [[row["id"], row["name"]] for row in team]}))
         handler = _handler(host)
         handler["command"] += ' --session-review "${MELITRA_SESSION_REVIEW:-}"'
@@ -118,13 +192,15 @@ def launch(host, team, suggestion, *, guided=False):
             for event in events:
                 args.extend(["-c", f"hooks.{event}=[{{hooks=[{{{fields}}}]}}]"])
         if guided:
-            ui.intro_progress(5)
+            ui.intro_progress(6)
+        status(f"✓ Opening {HOSTS[host]} in {Path.cwd()}")
         result = subprocess.run([binary, *args, *task_args], check=False,
                                 env={**os.environ, "MELITRA_SESSION_REVIEW": str(state)})
         if host == "codex" and not state.with_suffix(".sqlite").exists():
             status("The host ended before a Multi review ran.")
         if result.returncode:
             status(f"{HOSTS[host]} exited with status {result.returncode}.")
+        return result.returncode == 0
 
 
 def session_review(host, event, state):
@@ -150,7 +226,7 @@ def session_review(host, event, state):
         names = " and ".join(name for _, name in session["team"])
         verb = "is" if len(session["team"]) == 1 else "are"
         welcome = f"{names} {verb} working with you in this multiplayer chat."
-        return {"systemMessage": welcome + "\n\nSuggested first task: " + session["suggestion"] +
+        return {"systemMessage": welcome if session.get("implementing") else welcome + "\n\nSuggested first task: " + session["suggestion"] +
                 '\n\nType “start” to try it, or ask your own question.',
                 "hookSpecificOutput": {"hookEventName": kind, "additionalContext": welcome + " " + guidance}}
     database = sqlite3.connect(state.with_suffix(".sqlite"))
@@ -161,7 +237,7 @@ def session_review(host, event, state):
             database.execute("CREATE TABLE IF NOT EXISTS conversation "
                              "(id INTEGER PRIMARY KEY, host_session TEXT, turn_id TEXT, prompt TEXT, "
                              "pending INTEGER, draft TEXT, advice TEXT, final TEXT)")
-            last = database.execute("SELECT id, host_session, turn_id, pending FROM conversation "
+            last = database.execute("SELECT id, host_session, turn_id, pending, advice FROM conversation "
                                     "ORDER BY id DESC LIMIT 1").fetchone()
             if last and last[1] != host_session:
                 return {}
@@ -188,7 +264,10 @@ def session_review(host, event, state):
                         context += "\nThe user accepted this suggested task: " + starter
                     return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": context}}
                 if host == "codex" and shared:
-                    return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": guidance}}
+                    context = guidance
+                    if last and last[4]:
+                        context += "\n\nMulti feedback on the previous turn:\n" + last[4]
+                    return {"hookSpecificOutput": {"hookEventName": kind, "additionalContext": context}}
                 return {}
             if not last or (turn_id and last[2] and turn_id != last[2]):
                 return {}
@@ -211,7 +290,7 @@ def session_review(host, event, state):
                 history.append(f"{HOSTS[host]}: {final}")
         question = agent_prompt("\n".join(history)[-(MAX_PROMPT_CHARS - 600):], HOSTS[host], mode, multiplayer=True)
         result, message = _team_review(host, session["team"], question, mode, session.get("columns", 80),
-                                       state.parent, last[0])
+                                       state.parent, last[0], session.get("owned", []))
         with database:
             database.execute("UPDATE conversation SET advice=? WHERE id=?", (message, last[0]))
         return result
@@ -219,14 +298,15 @@ def session_review(host, event, state):
         database.close()
 
 
-def _team_review(host, team, question, mode, columns=80, directory=None, turn=None):
+def _team_review(host, team, question, mode, columns=80, directory=None, turn=None, owned=()):
     replies = []
     missed = []
     token = listener.set(lambda _: None)
     try:
         for revision, name in team:
             try:
-                answer = invoke_template(revision, name, question, timeout=35)["answer"]
+                answer = invoke_template(revision, name, question, timeout=35,
+                                         **({"published_template_only": False} if revision in owned else {}))["answer"]
                 replies.append((name, answer))
             except (OSError, RuntimeError, KeyError, ValueError):
                 missed.append(name)
@@ -263,4 +343,4 @@ def _team_review(host, team, question, mode, columns=80, directory=None, turn=No
             rendered.append("No feedback received from " + ", ".join(missed) + ".")
         context = "Multi replies\n\n" + "\n\n".join(rendered)
         return {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": context}}, message
-    return {"decision": "block", "reason": transcript}, message
+    return {"systemMessage": transcript}, message

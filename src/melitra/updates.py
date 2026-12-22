@@ -1,5 +1,7 @@
 """Optional anonymous release checks. Upgrades are always user-run."""
 import json
+import os
+import shutil
 import re
 import subprocess
 import sys
@@ -10,7 +12,7 @@ from subprocess import run as run_installer
 from pathlib import Path
 from urllib.request import Request, build_opener
 
-from . import share
+from . import share, ui
 from .client import NoRedirect, store
 from . import release_verify
 from .events import scripted
@@ -68,6 +70,8 @@ def _check(timeout):
 
 
 def _notice(release, wheel):
+    if _uv_tool():
+        return f"Melitra {release} is available (installed {VERSION}). Run melitra update --install."
     return (f"Melitra {release} is available (installed {VERSION}). In your Melitra environment, run\n"
             f'python -m pip install --upgrade "{wheel}"')
 
@@ -92,17 +96,39 @@ def update_command(args):
     if not args.install:
         print(_notice(release, wheel))
         return
-    try:
-        run_installer([sys.executable, "-m", "pip", "--isolated", "install", "--upgrade",
-                        "--disable-pip-version-check", "--no-index", "--no-deps", "--no-input", wheel],
-                       check=True)
-    except (OSError, subprocess.CalledProcessError):
-        raise RuntimeError(f"Upgrade failed. Check pip and environment permissions.\n{_notice(release, wheel)}") from None
+    _install(wheel)
     print(f"Installed Melitra {release}. Run melitra --version to verify.")
 
 
-def notify_update():
+def _uv_tool():
+    return (Path(sys.prefix) / "uv-receipt.toml").is_file()
+
+
+def _install(wheel):
+    options = {}
+    if _uv_tool():
+        uv = shutil.which("uv")
+        if not uv:
+            raise RuntimeError("Restore uv to PATH to upgrade this Melitra installation.")
+        url, digest = wheel.rsplit("#sha256=", 1)
+        command = [uv, "pip", "install", "--python", sys.executable, "--no-index", "--no-deps",
+                   "--require-hashes", "-r", "-"]
+        options["input"] = f"melitra @ {url} --hash=sha256:{digest}\n".encode()
+
+    else:
+        command = [sys.executable, "-m", "pip", "--isolated", "install", "--upgrade",
+                   "--disable-pip-version-check", "--no-index", "--no-deps", "--no-input", wheel]
+    try:
+        run_installer(command, check=True, **options)
+    except (OSError, subprocess.CalledProcessError):
+        raise RuntimeError("Upgrade failed. Check your installer and environment permissions.") from None
+
+
+def notify_update(*, menu=None):
     if scripted() or not sys.stdin.isatty() or not sys.stderr.isatty():
+        return
+    if menu and _uv_tool() and Path(__file__).resolve().parents[1].name == "src":
+        # Keep editable preview installs on their checkout.
         return
     path = share.ROOT / "update-check.json"
     try:
@@ -117,7 +143,15 @@ def notify_update():
             # transient failures must not cause a burst of release requests.
             store(path, str(now))
         available = _check(0.75)
-        if available:
+        if available and menu:
+            release, wheel = available
+            if ui.confirm(f"↑ Melitra {release} is available. Update now?"):
+                try:
+                    _install(wheel)
+                    os.execl(sys.executable, sys.executable, "-I", "-m", "melitra", menu)
+                except (RuntimeError, OSError) as error:
+                    status(str(error))
+        elif available:
             status(_notice(*available))
     except (OSError, ValueError, RuntimeError):
         return

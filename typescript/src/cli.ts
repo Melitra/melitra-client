@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRequire } from "node:module";
 import { diagnosticsEnabled } from "./diagnostics.js";
 import { showReply, terminalReplies } from "./reply.js";
 import { parseArgs } from "node:util";
@@ -7,7 +8,7 @@ import { history } from "./history.js";
 import { stdin, stdout, stderr } from "node:process";
 import { readFileSync } from "node:fs";
 
-import { run, askTemplate, templates, InputRequired } from "./commands.js";
+import { run, askTemplate, hostedMultis, InputRequired } from "./commands.js";
 import { builder, grant, installations } from "./access.js";
 import { login, logout } from "./login.js";
 import { record, type Data } from "./http.js";
@@ -16,6 +17,7 @@ import { multiplayer } from "./multiplayer.js";
 import { sessionReview } from "./team.js";
 import { version } from "./version.js";
 import { changeSetting } from "./settings.js";
+import { projectWizard } from "./project.js";
 import { interactive } from "./guide.js";
 import { clean, label, paint, showCredits, status } from "./terminal.js";
 
@@ -25,15 +27,18 @@ A Multi is an AI agent shaped by a person's expertise and judgment.
 
 First commands
   melitra           Open the getting-started guide, main menu, or installed Multi chat
+  melitra project [PATH] [--preview-only]  Select project sources for a Multi
+  melitra get-started  Ask a question, review your project and enter multiplayer
   melitra menu      Ask a Multi, check credits, or revisit the guide
   melitra login     Sign in with your Melitra account in the browser
-  melitra list      See pre-built and installed Multis
+  melitra list      See pre-built, custom, and installed Multis
 
 Commands
   melitra login | logout | credits
   melitra settings [participation MODE | multi NAME | diagnostics on|off | reset] [--project]
   melitra list                         List hosted templates and installed Multis
-  melitra templates [NAME "Question"] [--website URL]  Ask on your own credits
+  melitra templates [NAME "Question"] [--website URL] [--file PATH]  Ask on your own credits
+  melitra build sources NAME FILE... --max-credits N
   melitra use access --plugin FILE.zip [--name NAME]
   melitra use access [ID] < private-token.txt
   melitra use list | forget ID | request ID "Question"
@@ -56,11 +61,12 @@ async function display(result: Data) {
       let line = label(row.name);
       if (row.description) line += " — " + label(row.description);
       if (row.kind === "template") line += " · hosted template · your credits";
+      else if (row.kind === "owned") line += " · your custom Multi · your credits";
       else if (row.id && row.name !== row.id)
         line += " (" + label(row.id) + ")";
       console.log(line);
     }
-    if (result.multis && !rows.some((r) => r.kind === "template"))
+    if (result.multis && !rows.some((r) => r.kind === "template" || r.kind === "owned"))
       status(
         "To see pre-built Multis available to your account, run melitra login, then melitra templates.",
       );
@@ -88,7 +94,6 @@ async function main() {
       version: { type: "boolean" },
       project: { type: "boolean" },
       resume: { type: "string" },
-      website: { type: "string" },
       pr: { type: "string" },
       commit: { type: "string" },
       multiplayer: { type: "string" },
@@ -104,6 +109,7 @@ async function main() {
       name: { type: "string" },
       plugin: { type: "string" },
       stdin: { type: "boolean" },
+      website: { type: "string" },
       file: { type: "string", multiple: true },
       diff: { type: "boolean" },
       "preview-only": { type: "boolean" },
@@ -114,6 +120,11 @@ async function main() {
     console.log(help);
     return;
   }
+  if (command === "demo") {
+    if (step !== "chowder" || name) throw new Error("Use melitra demo chowder.");
+    return createRequire(import.meta.url)("./chowder-demo.cjs").run();
+  }
+  if (command === "project") return projectWizard(step, v["preview-only"]);
   if (v.version) {
     console.log("melitra " + version);
     return;
@@ -127,7 +138,8 @@ async function main() {
     throw new Error("Specify one multiplayer session.");
   if ((v.board || v.multiplayer) && (command !== "ask" || v.multi || v.amp))
     throw new Error("Use --multiplayer with ask and omit --multi.");
-  if ((v.synthesize || v["max-credits"]) && !(v.board || v.multiplayer))
+  const buildSources = command === "build" && step === "sources";
+  if ((v.synthesize || (v["max-credits"] && !buildSources)) && !(v.board || v.multiplayer))
     throw new Error("Use --synthesize and --max-credits with --multiplayer.");
   if (command === "feedback" || command === "submit-feedback") {
     if (p.length !== 1)
@@ -202,7 +214,7 @@ async function main() {
   if ((v.name || v.plugin) && !(command === "use" && step === "access"))
     throw new Error("--name and --plugin require use access.");
   if (
-    (v.file || v.diff || v.pr || v.commit || v["preview-only"]) &&
+    ((v.file && command !== "templates" && !buildSources && !(command === "use" && step === "request")) || v.diff || v.pr || v.commit || v["preview-only"]) &&
     command !== "ask"
   )
     throw new Error("Context flags require ask.");
@@ -217,12 +229,13 @@ async function main() {
       ask: 2,
       session: 1,
       menu: 1,
-      build: step === "list" ? 2 : 3,
+      build: buildSources ? Infinity : step === "list" ? 2 : 3,
       use: step === "list" ? 2 : step === "request" ? 4 : 3,
     } as Record<string, number>
   )[command];
   if (max !== undefined && p.length > max)
     throw new Error("Unexpected positional argument.");
+  if (command === "get-started") return interactive("guide", session);
   if (command === "menu" || !command) {
     if (!stdin.isTTY || !stdout.isTTY) {
       console.log(help);
@@ -252,17 +265,18 @@ async function main() {
     return readFileSync(0, "utf8");
   };
   if (command === "templates") {
-    if (step && !name && !v.website)
+    if ((step || v.file) && !name && !v.website)
       throw new InputRequired("Supply a question for the template.");
     result = step
       ? await askTemplate(
           step,
           name === "-" ? pipe() : name ?? "Review this website.",
           terminalReplies() && !v.json && !v.events,
+          v.file,
           v.website,
         )
       : {
-          templates: (await templates()).map(
+          templates: (await hostedMultis()).map(
             ({ name, revision_id, description }) => ({
               name,
               revision_id,
@@ -288,7 +302,7 @@ async function main() {
         maxCredits: Number(v["max-credits"] ?? 0),
         pr: v.pr,
         commit: v.commit,
-        files: v.file,
+        files: buildSources ? [...p.slice(3), ...(v.file ?? [])] : v.file,
         website: v.website,
         diff: v.diff,
         previewOnly: v["preview-only"],

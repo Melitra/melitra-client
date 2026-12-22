@@ -127,7 +127,7 @@ def test_invite_and_remove_with_shared_history(invoke):
 
 
 @pytest.mark.parametrize("entry", [(), ("--login",)])
-def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeypatch, tmp_path, entry):
+def test_first_run_without_project_opens_ask_without_spending(invoke, monkeypatch, tmp_path, entry):
     from melitra import hosted_templates
 
     command, request = invoke
@@ -142,13 +142,13 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
     monkeypatch.setattr(cli, "login", Mock())
     monkeypatch.setattr(cli, "credits", Mock())
     monkeypatch.setenv("COLUMNS", "80")
-    result = command(*entry, stdin=("1\n\n" if entry else "\n1\n\n"), tty=True)
+    result = command(*entry, stdin=("a\n1\n\n" if entry else "\na\n1\n\n"), tty=True)
     assert result.err.index("Melitra Multi  v") < result.err.index("Choose a pre-built Multi")
     if not entry:
         assert result.err.index("Melitra Multi  v") < result.err.index("Sign-in")
     assert "Choose a pre-built Multi" in result.err
     assert str(tmp_path.resolve()) in result.err
-    assert "tara" not in (result.out + result.err.replace(str(tmp_path.resolve()), "")).casefold()
+    assert "tara" not in (result.out + result.err).replace(str(tmp_path.resolve()), "").casefold()
     login.assert_called_once_with("login")
     assert "ChiefTechnicalMulti — System design coaching." in result.out
     assert "multiplayer session" not in result.out
@@ -159,7 +159,7 @@ def test_first_run_enter_lists_pre_built_multis_without_spending(invoke, monkeyp
 
 
 @pytest.mark.parametrize("host_choice,host", [("1", "claude"), ("2", "codex")])
-def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
+def test_first_run_reviews_project_before_handoff(invoke, monkeypatch, host_choice, host):
     from melitra import hosted_templates
 
     command, _ = invoke
@@ -174,17 +174,22 @@ def test_first_run_asks_selected_multi(invoke, monkeypatch, host_choice, host):
     monkeypatch.setattr("melitra.coding_session.launch", connect)
     balance = Mock(side_effect=lambda: print("Balance checked"))
     monkeypatch.setattr(cli, "credits", balance)
-    result = command(stdin=f"\n9\n2\nWhat should I ship?\n{host_choice}\n1\n", tty=True)
-    assert balance.call_count == 2
-    assert "■■■□□  3/5 complete" in result.err
-    assert "› Start multiplayer session with Multis" in result.err
-    assert connect.call_args.kwargs["guided"]
+    review = {"reviewer":{"revision_id":rows[1]["id"],"name":"WebDevMulti","kind":"template"},
+              "task":"Use the selected design references.", "cwd":str(cli.Path.cwd()),
+              "question":"Review the header.", "feedback":"Use the project colors."}
+    wizard = Mock(return_value=review)
+    monkeypatch.setattr(cli, "project_wizard", wizard)
+    folder_choice = "p" if host == "claude" else ""
+    result = command(stdin=f"\n{folder_choice}\n{host_choice}\ny\n", tty=True)
+    wizard.assert_called_once_with(guided=True, choose_folder=bool(folder_choice))
+    assert str(cli.Path.cwd()) in result.out
+    api.assert_not_called()
+    assert balance.call_count == 1
+    assert "Proceed with implementation?" in result.out
+    assert connect.call_args.kwargs == {"guided": True, "implement":True}
     chosen, team, task = connect.call_args.args
-    assert (chosen, team) == (host, [rows[1]])
-    assert task.endswith("prototype a single page for it.")
-    assert result.out.index("Ship it.") < result.out.index("multiplayer session")
-    assert api.call_args.args[0] == f"/companion-amps/{rows[1]['id']}/invoke"
-    assert "What should I ship?" in api.call_args.args[1]["prompt"]
+    assert (chosen, team, task) == (host, [{"id":rows[1]["id"],"name":"WebDevMulti","kind":"template"}], review["task"])
+
 
 
 def test_fresh_list_alias_signs_in_before_listing(invoke, monkeypatch):
@@ -246,6 +251,7 @@ def test_template_question_edits_before_sending(monkeypatch, keys, expected):
 
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setenv("TERM", "xterm-256color")
     with create_pipe_input() as keyboard, create_app_session(input=keyboard, output=DummyOutput()):
         keyboard.send_text(keys)
         assert ui.template_question("A suggested question?") == expected
@@ -260,8 +266,8 @@ def test_saved_sign_in_opens_menu_and_skips_first_question(invoke, monkeypatch, 
     monkeypatch.setattr(cli, "published_templates", lambda: [{"name": "WebDevMulti"}])
     launch = Mock()
     monkeypatch.setattr("melitra.coding_session.launch", launch)
-    result = command(stdin="2\n2\n1\n", tty=True)
-    assert "1  Ask one Multi" in result.out
+    result = command(stdin="4\n1\n2\n1\n", tty=True)
+    assert "1  Getting started" in result.out
     authorize.assert_called_once_with("login")
     assert launch.call_args.args[0] == "codex"
 
@@ -278,7 +284,7 @@ def test_menu_escape_before_paid_request(invoke, monkeypatch, inputs, authorized
     ask = Mock()
     monkeypatch.setattr("melitra.hosted_templates.ask_template", ask)
     result = command(stdin=inputs + "q\n", tty=True)
-    assert "1  Ask one Multi" in result.out
+    assert "1  Getting started" in result.out
     assert "○ Start multiplayer session with Multis" in result.err
     assert auth.called == authorized
     ask.assert_not_called()
@@ -294,7 +300,60 @@ def test_menu_ask_one_and_open_melitra_session(invoke, monkeypatch):
     monkeypatch.setattr("melitra.hosted_templates.ask_template", ask)
     session = Mock()
     monkeypatch.setattr(cli, "run_session", session)
-    result = command("menu", stdin="1\n1\nHow should I prototype this?\n3\n", tty=True)
+    result = command("menu", stdin="2\n1\nHow should I prototype this?\n4\n2\n", tty=True)
     assert ask.call_args.args[1:] == (IDENTIFIER, "How should I prototype this?", False)
     assert "Work in Claude Code or Codex with your Multis" in result.out
     session.assert_called_once_with(None)
+
+
+def test_use_request_with_two_pdfs(invoke, tmp_path):
+    from base64 import b64decode
+    from pathlib import Path
+
+    command, request = invoke
+    pdf = Path(__file__).parent / "fixtures" / "source-note.pdf"
+    second = tmp_path / "second.pdf"
+    second.write_bytes(pdf.read_bytes())
+    share.access(IDENTIFIER, TOKEN)
+    command("use", "request", IDENTIFIER, "Compare", "--file", str(pdf), "--file", str(second), "--json")
+    files = request.call_args.args[1]["attachment"]
+    assert [b64decode(file["data"]) for file in files] == [pdf.read_bytes(), second.read_bytes()]
+
+
+def test_build_reads_all_selected_pdf_pages(tmp_path, monkeypatch):
+    from pathlib import Path
+    from melitra import builder
+
+    pdf = Path(__file__).parent / "fixtures" / "source-note.pdf"
+    second = tmp_path / "second.pdf"
+    second.write_bytes(pdf.read_bytes())
+    note = tmp_path / "notes.md"
+    note.write_text("Third source")
+    build = object.__new__(builder.Build)
+    build.data, build.web = {"stage": "sources", "sources": []}, {}
+    saved = {}
+    def save(title, text):
+        saved[title] = text
+        return {"artifactId": title, "state": "queued"}
+    monkeypatch.setattr(build, "save_source", save)
+    monkeypatch.setattr(build, "save", lambda *_: None)
+    monkeypatch.setattr(build, "process_sources", lambda budget: True)
+    monkeypatch.setattr(builder, "scripted", lambda: True)
+    assert build.sources([pdf, second, note], budget=3)
+    assert saved[pdf.name] == saved[second.name] == "First page: sample intake.\nSecond page: sample review."
+    assert saved[note.name] == "Third source"
+
+
+@pytest.mark.parametrize("term,depth,expected", [
+    ("xterm-256color", "", ("38;5;223", "38;5;214", "38;5;94", "48;5;94")),
+    ("xterm-256color", "truecolor", ("38;2;255;231;162", "38;2;248;175;42", "48;2;137;88;35")),
+])
+def test_amplie_uses_warm_terminal_palette(monkeypatch, term, depth, expected):
+    from melitra.amplie import session_bee
+
+    monkeypatch.setenv("TERM", term)
+    monkeypatch.setenv("COLORTERM", depth)
+    art = "".join(session_bee(True))
+    assert all(code in art for code in expected)
+    if not depth:
+        assert "38;2;" not in art and "48;2;" not in art

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
@@ -23,76 +23,133 @@ function fixture(t) {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   return home;
 }
-test(
-  "signed-in guide covers all five Python stages and launches only the selected host",
-  { timeout: 10000 },
-  async (t) => {
-    const home = fixture(t);
-    writeFileSync(join(home, ".melitra/builder-token"), fakeGrant, {
-      mode: 0o600,
-    });
-    const hostLog = join(home, "host.json");
-    writeFileSync(
-      join(home, "codex"),
-      "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify(process.argv.slice(2)));",
-      { mode: 0o700 },
-    );
-    const mock = join(home, "local-test.mjs");
-    writeFileSync(
-      mock,
-      `
+for (const host of ["codex", "claude"])
+  test(
+    "approved project feedback opens " + host + " with the reviewing Multi",
+    { timeout: 10000 },
+    async (t) => {
+      const home = fixture(t);
+      writeFileSync(join(home, ".melitra/builder-token"), fakeGrant, {
+        mode: 0o600,
+      });
+      const web = host === "claude";
+      const multi = web ? "WebDevMulti" : "ChiefTechnicalMulti";
+      const source = web ? "tokens.css" : "README.md";
+      const checkout = host === "claude" ? join(home, "another repo") : home;
+      execFileSync("git", ["init", "-q", checkout]);
+      writeFileSync(
+        join(checkout, source),
+        "A project for testing.".repeat(3000),
+      );
+      execFileSync("git", ["-C", checkout, "add", source]);
+      const hostLog = join(home, "host.json");
+      writeFileSync(
+        join(home, host),
+        "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),team:JSON.parse(require('node:fs').readFileSync(process.env.MELITRA_SESSION_REVIEW)).team}));",
+        { mode: 0o700 },
+      );
+      const mock = join(home, "local-test.mjs");
+      writeFileSync(
+        mock,
+        `
     for(const s of [process.stdin,process.stdout,process.stderr]) Object.defineProperty(s,"isTTY",{value:true});
     for(const s of [process.stdout,process.stderr]) Object.assign(s,{columns:100,rows:32});
     globalThis.fetch=async(url,options)=>{
-      if(url.endsWith('/companion-amps'))return Response.json({amps:[{id:'${fixtureId}',name:'ChiefTechnicalMulti',published:true,available:true,kind:'template',suggested_prompt:'Review my plan.'}]});
+      if(url.endsWith('/companion-amps'))return Response.json({amps:[{id:'${fixtureId}',name:'${multi}',published:true,available:true,kind:'template',suggested_prompt:'Review my plan.'}]});
       if(url.endsWith('access?stage=login'))return Response.json({authorized:true,compute_mode:'melitra'});
       if(url.endsWith('/credits'))return Response.json({remaining:5,used:1});
       if(url.endsWith('/invoke') && JSON.parse(options.body).published_template_only && JSON.parse(options.body).prompt.startsWith('What should I test?\\nA second line.'))return Response.json({answer:'Here is a review.'});
+      if(url.endsWith('/invoke') && JSON.parse(options.body).prompt.includes('[Excerpt ends here]') && [...JSON.parse(options.body).prompt].length <= 12000)return Response.json({answer:'Use the project README.'});
       throw new Error('Unexpected request');
     };`,
-    );
-    const child = spawn(process.execPath, ["--import", mock, cli], {
-      env: {
-        ...process.env,
-        HOME: home,
-        NO_COLOR: "1",
-        TERM: "xterm",
-        HOST_LOG: hostLog,
-        PATH: home + ":" + process.env.PATH,
-      },
-      stdio: "pipe",
-    });
-    t.after(() => child.kill());
-    let transcript = "",
-      position = 0;
-    const prompts = [
-      ["Choose an option: ", "5"],
-      ["Multi number [1], or q to quit: ", "1"],
-      ["❯ ", "\x1b[200~What should I test?\nA second line.\x1b[201~"],
-      ["Choose a host, /menu, or press Enter to finish: ", "2"],
-      ["Select Multis, /menu, or press Enter to finish: ", "1"],
-      ["Opening task, or Enter to finish: ", "Review my plan."],
-    ];
-    function chunk(data) {
-      transcript += data;
-      if (prompts[position] && transcript.includes(prompts[position][0])) {
-        child.stdin.write(prompts[position++][1] + "\r");
+      );
+      const child = spawn(process.execPath, [cli], {
+        cwd: home,
+        env: {
+          ...process.env,
+          HOME: home,
+          NO_COLOR: "1",
+          TERM: "xterm",
+          HOST_LOG: hostLog,
+          NODE_OPTIONS: "--import=" + mock,
+          PATH: home + ":" + process.env.PATH,
+        },
+        stdio: "pipe",
+      });
+      t.after(() => child.kill());
+      let transcript = "",
+        position = 0;
+      const prompts = [
+        ["Choose an option: ", "1"],
+        ["Which project would you like to review?", host === "claude" ? "p" : ""],
+        ...(host === "claude" ? [["Paste or drop a local project folder", "missing"],
+          ["Could not open a Git checkout there.", '"another repo"']] : []),
+        ["Choose a Multi [1]: ", web ? "2" : "1"],
+        ["Find sources with [3]: ", "3"],
+        ["(suggested)", "1"],
+        ...(web ? [
+          ["Which visual asset", "s"], ["Which designer chat", "s"],
+        ] : [
+          ["Which guide explains how to build", "s"],
+          ["Which instructions should coding", "s"],
+          ["Which file explains how the system", "s"],
+          ["Which incident or past change", "s"],
+        ]),
+        [
+          "What would you like " + multi + " to review?",
+          "Review the README.",
+        ],
+        ["Send these sources for feedback using one credit?", "y"],
+        ["Choose a participant [3]", host === "codex" ? "2" : "1"],
+        ["Proceed with implementation? [y/N]", "y"],
+        ...(web ? [["No running project page found", "s"]] : []),
+      ];
+      function chunk(data) {
+        transcript += data;
+        if (prompts[position] && transcript.includes(prompts[position][0])) {
+          child.stdin.write(prompts[position++][1] + "\r");
+        }
       }
-    }
-    child.stdout.on("data", chunk);
-    child.stderr.on("data", chunk);
-    const [code] = await once(child, "close");
-    assert.equal(code, 0, transcript);
-    assert.equal(position, prompts.length);
-    assert.match(transcript, /Getting started  ■■■■■  5\/5 complete/);
-    assert.match(transcript, /Here is a review/);
-    assert.match(transcript, /▄███▄▄████/);
-    const args = JSON.parse(readFileSync(hostLog, "utf8"));
-    assert(args.some((a) => a.includes("hooks.UserPromptSubmit")));
-    assert(args.some((a) => a.includes("hooks.Stop")));
-    assert.deepEqual(args.slice(-2), ["--", "Review my plan."]);
-  },
-);
+      child.stdout.on("data", chunk);
+      child.stderr.on("data", chunk);
+      const [code] = await once(child, "close");
+      assert.equal(code, 0, transcript);
+      assert.equal(position, prompts.length);
+      assert.match(transcript, /Getting started  ■■■■■■  6\/6 complete/);
+      assert.match(
+        transcript,
+        /1  Getting started\s+2  Ask a Multi\s+3  Use Multi with my project\s+4  Multiplayer session with Multis and coding assistants/,
+      );
+      assert(
+        transcript.indexOf("Including the first") >= 0 &&
+          transcript.indexOf("Including the first") <
+            transcript.indexOf("Send these sources for feedback"),
+      );
+      assert.match(transcript, /─{99}/);
+      assert.doesNotMatch(transcript, /[╭╰]─+[╮╯]/);
+      assert.ok(transcript.includes("Waiting for " + multi + " · 0s"));
+      assert.match(transcript, /✓ Feedback ready/);
+      assert.match(transcript, /✓ Opening (Codex|Claude Code) in /);
+      assert.doesNotMatch(transcript, /Ask a question \(1 credit\)/);
+      assert.match(transcript, /Use the project README/);
+      assert.match(transcript, /▄███▄▄████/);
+      const { args, cwd, team } = JSON.parse(readFileSync(hostLog, "utf8"));
+      assert(transcript.includes("Current folder · " + JSON.stringify(realpathSync(home))));
+      assert.equal(realpathSync(cwd), realpathSync(checkout));
+      assert.deepEqual(team, [
+        {
+          name: multi,
+          revision_id: fixtureId,
+          kind: "template",
+        },
+      ]);
+      assert(args.some((a) => a.includes("UserPromptSubmit")));
+      assert(args.some((a) => a.includes("Stop")));
+      assert.equal(args.at(-2), "--");
+      assert.match(args.at(-1), /Use the project README/);
+      assert.match(args.at(-1), /implement the applicable changes/);
+    },
+  );
 test("team review claims each paid turn once and respects participation off", async (t) => {
   const home = fixture(t);
   const folder = mkdtempSync(join(realpathSync(tmpdir()), "melitra-session-"));
@@ -121,12 +178,19 @@ test("team review claims each paid turn once and respects participation off", as
     globalThis.fetch=async()=>{paid++;return Response.json({answer:"Test the recovery flow."});};
     const invoke=(kind,extra={})=>sessionReview("codex",process.env.MELITRA_SESSION_REVIEW,{session_id:"local",turn_id:"1",hook_event_name:kind,...extra});
     await invoke("UserPromptSubmit",{prompt:"Review this plan."});
-    assert.equal((await invoke("Stop",{last_assistant_message:"My proposed design."})).decision,"block");
+    const feedback = await invoke("Stop",{last_assistant_message:"My proposed design."});
+    assert.equal(feedback.decision,undefined);
+    assert.match(feedback.systemMessage,/Reviewer.*Test the recovery flow/s);
     await invoke("Stop"); await invoke("UserPromptSubmit",{prompt:"Review this plan."});await invoke("Stop");
-    await invoke("UserPromptSubmit",{turn_id:"2",prompt:"Review this plan and keep this private."}); await invoke("Stop",{turn_id:"2"});
+    const next = await invoke("UserPromptSubmit",{turn_id:"followup",prompt:"Apply the feedback."});
+    assert.match(next.hookSpecificOutput.additionalContext,/Test the recovery flow/);
+    const second = await invoke("Stop",{turn_id:"followup",last_assistant_message:"Done."});
+    assert.equal(second.decision,undefined);
+    assert.match(second.systemMessage,/Test the recovery flow/);
+    assert.deepEqual(await invoke("UserPromptSubmit",{turn_id:"2",prompt:"Review this plan and keep this private."}),{}); await invoke("Stop",{turn_id:"2"});
     changeSetting("participation","off",undefined,false);
     await invoke("UserPromptSubmit",{turn_id:"3",prompt:"Review this plan."});await invoke("Stop",{turn_id:"3"});
-    assert.equal(paid,1);
+    assert.equal(paid,2);
   `,
     ],
     {
@@ -211,7 +275,7 @@ test("signed-out guide renders Amplie at normal widths and a compact banner in n
     assert.equal(code, 0, output);
     assert.match(output, /▄███▄▄████/);
     assert.match(output.split("Press Enter to sign in")[1], /▄███▄▄████/);
-    assert.match(output, /Getting started  □□□□□  0\/5 complete/);
+    assert.match(output, /Getting started  □□□□□□  0\/6 complete/);
     assert(menu);
   }
 });
@@ -253,7 +317,7 @@ test(
         preload,
         `
       for(const s of [process.stdin,process.stdout,process.stderr])Object.defineProperty(s,"isTTY",{value:true});
-      for(const s of [process.stdout,process.stderr])Object.assign(s,{columns:80,rows:30,getColorDepth:()=>${depth}});
+      for(const s of [process.stdout,process.stderr])Object.assign(s,{columns:132,rows:30,getColorDepth:()=>${depth}});
     `,
       );
       const env = { ...process.env, HOME: home, TERM: "xterm-256color" };
@@ -279,7 +343,9 @@ test(
       });
       const [code] = await once(child, "close");
       assert.equal(code, 0);
-      assert(art.includes("Main menu"));
+      assert(art.includes("Main menu · Sign-in needed"));
+      assert(output.includes("\x1b[27;1H"));
+      assert(output.includes("─".repeat(131)));
       const goldFill = colors[0].replace("38;", "48;");
       assert(art.includes("\x1b[" + colors[0] + ";" + goldFill + "m▀\x1b[0m"));
       for (const color of colors)

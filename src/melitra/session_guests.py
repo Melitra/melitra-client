@@ -24,15 +24,16 @@ def participant(name):
         return InstalledMulti(host, HOST_NAMES[host])
     if any(amp.matches(key) for amp in installed_multis()):
         return select_multi(name)
-    row = hosted_templates.find_template(hosted_templates.published_templates(), name.removeprefix("template/"))
-    return InstalledMulti("template/" + row["id"], row["name"])
+    row = hosted_templates.find_template(hosted_templates.hosted_multis(), name.removeprefix("template/"))
+    return InstalledMulti("template/" + row["id"], row["name"], published_template_only=row["kind"] != "owned")
 
 
 def reply(guest, payload):
     from . import hosted_templates
 
     if guest.identifier.startswith("template/"):
-        return hosted_templates.invoke_template(guest.identifier.split("/", 1)[1], guest.name, payload)["answer"]
+        return hosted_templates.invoke_template(guest.identifier.split("/", 1)[1], guest.name, payload,
+                                                published_template_only=guest.published_template_only)["answer"]
     executable = shutil.which(guest.identifier)
     if not executable:
         raise InputRequired(f"{guest.name} is unavailable.")

@@ -83,30 +83,42 @@ def test_invalid_response_is_not_a_completed_turn(monkeypatch):
 
 
 @pytest.mark.parametrize("spelling", ["list", "--list"])
-def test_signed_in_cli_discovers_and_asks_global_templates(monkeypatch, capsys, spelling):
+def test_signed_in_cli_discovers_and_asks_global_templates(monkeypatch, capsys, spelling, tmp_path):
     from melitra import cli, hosted_templates
 
     names = ["ChiefTechnicalMulti", "StayHumanMulti", "FounderMulti", "WebDevMulti"]
     rows = [{"name": name, "kind": "template", "published": True, "available": True,
              "id": "skill_" + str(i) * 32} for i, name in enumerate(names, 1)]
+    custom = "Genius Researcher · 7cb7168b"
+    names.append(custom)
+    rows.append({"name": custom, "kind": "owned", "available": True, "id": "skill_" + "a" * 24 + "7cb7168b"})
     calls = []
 
     def api(path, body=None, **kwargs):
         if body is None:
             assert path == "/companion-amps"
-            return {"amps": rows + [dict(rows[0], published=False, name="Withdrawn")]}
+            return {"amps": rows + [dict(rows[0], published=False, name="Withdrawn"), dict(rows[-1], available=False, name="Unavailable")]}
         calls.append((path, body))
         return {"answer": "Reviewed"}
 
     monkeypatch.setattr(hosted_templates.client, "builder_grant", lambda root: {})
     monkeypatch.setattr(hosted_templates, "api", api)
+    monkeypatch.setattr(cli, "free_account", lambda: False)
     monkeypatch.setattr(sys, "argv", ["melitra", spelling, "--json"])
     cli.main()
     assert [r["name"] for r in json.loads(capsys.readouterr().out)["multis"]] == names
+    monkeypatch.setattr(sys, "argv", ["melitra", spelling])
+    cli.main()
+    assert f"{custom} · your custom Multi · your credits" in capsys.readouterr().out
+    asset = tmp_path / "logo.png"
+    asset.write_bytes(b"\x89PNG\r\n\x1a\n")
     for row in rows:
-        monkeypatch.setattr(sys, "argv", ["melitra", "templates", row["name"], "My question"])
+        monkeypatch.setattr(sys, "argv", ["melitra", "templates", row["name"], "My question",
+                                          "--file", str(asset), "--website", "https://example.org/design"])
         cli.main()
         assert capsys.readouterr().out.strip() == "Reviewed"
+        assert calls[-1][1]["attachment"] == {"format": "png", "data": "iVBORw0KGgo="}
+        assert calls[-1][1]["website_url"] == "https://example.org/design"
         assert calls[-1][0] == f"/companion-amps/{row['id']}/invoke"
-        assert calls[-1][1]["published_template_only"] is True
+        assert calls[-1][1]["published_template_only"] is (row["kind"] == "template")
     assert len(calls) == len(rows)

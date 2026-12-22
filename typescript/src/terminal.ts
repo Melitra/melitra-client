@@ -1,35 +1,13 @@
 import { version } from "./version.js";
 import { stderr, stdout } from "node:process";
 
-// Ready pose shared with src/melitra/amplie.py. Two pixel rows form one terminal row.
-const pixels = [
-  "        hh       hh",
-  "        hh       hh",
-  "          d     d",
-  "          d     d",
-  "         hhhhhhhhh",
-  "       hhhhhhhhhhhhh",
-  " www  hhhhhhhhhhhhhhh  www",
-  "wwwwwhhhhhdddddddhhhhhwwwww",
-  " wwwwhhhhdwwwwwwwdhhhhwwww",
-  "  wwwhhhdwwdwwwdwwdhhhwww",
-  "   wwhhhdwdwdwdwdwdhhhww",
-  "     hhhhdwwwwwwwdhhhh",
-  "     hhhhhdddddddhhhhh",
-  "     hhhhhhhhhhhhhhhhh",
-  "      hhhhhhhdhhhhhhh",
-  "      hhhhhhdddhhhhhh",
-  "       hhhhhhdhhhhhh",
-  "        hhhhhhhhhhh",
-  "          hhhhhhh",
-  "",
-];
-const colors: Record<string, string> = {
-  w: "255;231;162",
-  h: "248;175;42",
-  d: "137;88;35",
-};
-const width = Math.max(...pixels.map((row) => row.length));
+import { createRequire } from "node:module";
+const { width, bee, colorCode, flight }: {
+  width: number;
+  bee(color: boolean): string[];
+  colorCode(rgb: string, background?: boolean, depth?: number): string;
+  flight(art: string[], cols: number, tick: number): string[];
+} = createRequire(import.meta.url)("./inline-terminal.cjs");
 const tones = {
   gold: "248;163;26",
   mint: "61;219;160",
@@ -50,9 +28,11 @@ export function paint(
   tone: keyof typeof tones,
   stream: NodeJS.WriteStream = stderr,
 ) {
-  return enabled(stream)
-    ? "\x1b[38;2;" + tones[tone] + "m" + text + "\x1b[0m"
-    : text;
+  if (!enabled(stream)) return text;
+  const basic = {gold: 93, mint: 92, purple: 95, muted: 37, track: 90, red: 91};
+  const depth = stream.getColorDepth?.() ?? 24;
+  const code = depth < 8 ? basic[tone] : colorCode(tones[tone], false, depth);
+  return "\x1b[" + code + "m" + text + "\x1b[0m";
 }
 export function clean(v: unknown) {
   return String(v).replace(/\p{C}/gu, (c) =>
@@ -64,53 +44,6 @@ export function label(v: unknown) {
 }
 export function status(text: string) {
   stderr.write(text + "\n");
-}
-// Terminal.app and other indexed-color terminals need palette indexes rather
-// than the RGB escape sequences used by true-color terminals.
-function colorCode(rgb: string, background = false) {
-  const depth = stderr.getColorDepth?.() ?? 24;
-  const channel = background ? 48 : 38;
-  if (depth >= 24) return channel + ";2;" + rgb;
-  const [r, g, b] = rgb.split(";").map(Number);
-  if (depth >= 8) {
-    const levels = [0, 95, 135, 175, 215, 255];
-    const nearest = (v: number) =>
-      levels.reduce(
-        (best, n, i) =>
-          Math.abs(n - v) < Math.abs(levels[best] - v) ? i : best,
-        0,
-      );
-    return (
-      channel + ";5;" + (16 + 36 * nearest(r) + 6 * nearest(g) + nearest(b))
-    );
-  }
-  const ink = rgb === colors.w ? 97 : rgb === colors.d ? 33 : 93;
-  return String(background ? ink + 10 : ink);
-}
-function bee(color: boolean) {
-  const rows: string[] = [];
-  for (let y = 0; y < pixels.length; y += 2) {
-    let line = "";
-    for (let x = 0; x < width; x++) {
-      const top = pixels[y][x] ?? " ",
-        bottom = pixels[y + 1][x] ?? " ";
-      if (!color) {
-        const light =
-          Number("wh".includes(top)) * 2 + Number("wh".includes(bottom));
-        line += [" ", "▄", "▀", "█"][light];
-      } else if (top === " " && bottom === " ") line += " ";
-      else if (top === " ")
-        line += "\x1b[" + colorCode(colors[bottom]) + "m▄\x1b[0m";
-      else
-        line +=
-          "\x1b[" +
-          colorCode(colors[top]) +
-          (bottom === " " ? "" : ";" + colorCode(colors[bottom], true)) +
-          "m▀\x1b[0m";
-    }
-    rows.push(line);
-  }
-  return rows;
 }
 export function banner(subtitle: string) {
   const title = "Melitra Multi  v" + version;
@@ -137,8 +70,9 @@ export function banner(subtitle: string) {
 }
 const steps = [
   "Sign in to Melitra",
-  "Choose a pre-built Multi",
-  "Ask your first question",
+  "Choose your project",
+  "Select a Multi and sources",
+  "Review your project",
   "Choose a coding assistant",
   "Start multiplayer session with Multis",
 ];
@@ -200,11 +134,7 @@ export async function working<T>(text: string, action: () => Promise<T>) {
     const elapsed = Date.now() - started;
     const rows: string[] = [];
     if (cols >= width && stderr.rows >= art.length + 3 && elapsed >= 400) {
-      const travel = Math.min(8, cols - width);
-      const left =
-        Math.floor((cols - width - travel) / 2) +
-        Math.round((travel * (1 - Math.cos((Math.PI * tick++) / 24))) / 2);
-      rows.push(...art.map((row) => " ".repeat(left) + row));
+      rows.push(...flight(art, cols, tick++));
     }
     const seconds = cols >= 24 ? "  " + Math.floor(elapsed / 1000) + "s" : "";
     const title = text.slice(0, cols - seconds.length);

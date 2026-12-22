@@ -14,7 +14,7 @@ import {
   invokeSaved,
   type Installation,
 } from "./access.js";
-import { templates, invokeTemplate, InputRequired } from "./commands.js";
+import { hostedMultis, invokeTemplate, InputRequired } from "./commands.js";
 import { record, style } from "./http.js";
 import { banner, clean, label, status, working, paint } from "./terminal.js";
 import { loadSession, saveSession, type Turn } from "./history.js";
@@ -27,7 +27,7 @@ type Member = {
   id: string;
   name: string;
   access?: Installation;
-  template?: Awaited<ReturnType<typeof templates>>[number];
+  template?: Awaited<ReturnType<typeof hostedMultis>>[number];
   host?: "claude" | "codex";
 };
 async function member(name: string): Promise<Member> {
@@ -41,11 +41,11 @@ async function member(name: string): Promise<Member> {
       host,
     };
   }
-  const local = select(name);
+  const local = name.startsWith("template/") ? undefined : select(name);
   if (local) return { ...local, access: local };
-  const matches = (await templates()).filter(
+  const matches = (await hostedMultis()).filter(
     (r) =>
-      r.name.toLowerCase() === key ||
+      r.name.toLowerCase() === key.replace(/^template\//, "") ||
       r.revision_id === name.replace(/^template\//, ""),
   );
   if (matches.length !== 1)
@@ -119,7 +119,7 @@ function cost(members: Member[]) {
       .join(" + ") + " per question"
   );
 }
-export async function session(name?: string, resume?: string) {
+export async function session(name?: string, resume?: string, initialTurns:Turn[] = []) {
   if (!stdin.isTTY) throw new InputRequired("Use melitra ask for piped input.");
   let saved = resume ? await loadSession(resume) : undefined;
   const local = installations();
@@ -130,7 +130,7 @@ export async function session(name?: string, resume?: string) {
     (local.length === 1 ? local[0].id : undefined);
   const first = initial ? await member(initial) : undefined;
   const members: Member[] = first ? [first] : [];
-  let turns: Turn[] = saved?.turns ?? [];
+  let turns: Turn[] = saved?.turns ?? initialTurns;
   let balance = "Sign in to see credits";
   if (grant())
     try {

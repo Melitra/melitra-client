@@ -55,6 +55,9 @@ def session_banner(subtitle):
     status("")
     columns = shutil.get_terminal_size().columns
     if not sys.stderr.isatty() or columns < width + 3 + max(len(title), len(subtitle)):
+        if sys.stderr.isatty() and columns >= width:
+            for row in amplie.session_bee(enabled()):
+                status(row)
         for line in details:
             status(line)
     else:
@@ -92,7 +95,10 @@ def working(label):
         yield
         return
     label = " ".join(label.split())
-    if not enabled():
+    review = label.startswith("Asking ")
+    if review:
+        label = "Waiting for " + label.removeprefix("Asking ")
+    if not enabled() and not (review and sys.stderr.isatty() and os.getenv("TERM") != "dumb"):
         status(f"… {label}")
         yield
         return
@@ -105,7 +111,7 @@ def working(label):
         while not done.wait(.08):
             cols, lines = shutil.get_terminal_size()
             elapsed = time.monotonic()-started
-            tall = cols >= amplie.WIDTH + 2 and lines >= amplie.HEIGHT + 3 and elapsed >= .4
+            tall = cols >= amplie.WIDTH + 2 and lines >= amplie.HEIGHT + 3 and (review or elapsed >= .4)
             rows = loading_frame(label,int(elapsed),tick,max(1,cols-2),tall)
             if previous and previous != len(rows):
                 print("\r\033[J", end="", file=sys.stderr)
@@ -124,7 +130,7 @@ def working(label):
         done.set()
         thread.join()
         print("\r\033[J", end="", file=sys.stderr, flush=True)
-    if time.monotonic()-started >= .5:
+    if not review and time.monotonic()-started >= .5:
         status("✓ " + ("Progress saved" if label == "Saving progress" else label))
 
 

@@ -66,3 +66,22 @@ test("WebDevMulti's escaped quoted title renders in bold", () => {
   assert(child.stdout.includes("│ \x1b[1m" + title + "\x1b[22m"));
   assert(!child.stdout.includes("*"));
 });
+
+test("next steps precede notes and repeated disclosures own distinct bodies", () => {
+  const parts = replyParts(
+    "## One\n**Why:** First reason\n## Two\n- **How to fix:** Other reason\n## Next steps\nVerify.",
+    true,
+  );
+  assert.deepEqual(
+    parts.map((p) => p.label),
+    ["Next steps", null, "Why", null, "How"],
+  );
+  assert.equal(parts[0].body, "- Verify.");
+  assert.equal(parts[4].body, "Other reason");
+});
+
+test("feedback puts open questions before supporting notes", () => {
+  const parts = replyParts("## Supporting notes\nContext\n## Questions for you\nWhere?\n## Next steps\nTrace parsing.", true);
+  assert.deepEqual(parts.map(p => p.label), ["Next steps", "Questions for you", "Supporting notes"]);
+  assert.equal(parts[2].body, "Context");
+});

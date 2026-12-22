@@ -1,6 +1,6 @@
 import { stdin, stdout } from "node:process";
 import { stripVTControlCharacters } from "node:util";
-import { clean } from "./terminal.js";
+import { clean, paint } from "./terminal.js";
 import { promptReader } from "./prompt.js";
 
 // Some Multi replies arrive with the entire quoted title Markdown-escaped.
@@ -28,7 +28,7 @@ export function normalizeQuotedTitles(text: string) {
     .join("\n");
 }
 
-export function replyParts(answer: string) {
+export function replyParts(answer: string, display = false) {
   const parts: { label: string | null; body: string }[] = [];
   let title: string | null = null,
     lines: string[] = [],
@@ -46,16 +46,31 @@ export function replyParts(answer: string) {
     const heading =
       !fence &&
       content.match(
-        /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?(Why|How)(?:\*\*|__)?(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$/i,
+        /^\s*(?:[-*+]\s+)?(?:#{1,6}\s+)?(?:\*\*|__)?(Why(?: it matters)?|How(?: to (?:fix|implement)(?: it)?)?|Next steps?)(?:\*\*|__)?(?:\s*[:—–-]\s*(?:\*\*|__)?\s*|\s*$)(.*)$/i,
       );
+    const extra = display && !fence && content.match(
+      /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?(Questions for you|Design questions|Supporting notes|What I can infer from the case file)(?:\*\*|__)?[:：]?\s*$/i,
+    );
+    if (extra) {
+      flush();
+      title = /questions/i.test(extra[1]) ? "Questions for you" : "Supporting notes";
+      continue;
+    }
     if (heading) {
       flush();
-      title = heading[1][0].toUpperCase() + heading[1].slice(1).toLowerCase();
-      lines = [heading[2]];
+      const next = /^next/i.test(heading[1]);
+      title = next
+        ? display
+          ? "Next steps"
+          : null
+        : /^why/i.test(heading[1])
+          ? "Why"
+          : "How";
+      lines = [next && !display ? line : heading[2]];
     } else if (
       !fence &&
       title &&
-      /^(?:---+\s*$|(?:#{1,6}\s+|\*\*|__)?Next steps?\b)/i.test(content)
+      /^\s*(?:---+\s*$|#{1,6}\s+|(?:\*\*|__).+(?:\*\*|__)\s*$)/i.test(content)
     ) {
       flush();
       title = null;
@@ -63,7 +78,22 @@ export function replyParts(answer: string) {
     } else lines.push(title ? content : line);
   }
   flush();
-  return parts;
+  if (!display) return parts;
+  const steps = parts.filter((p) => p.label === "Next steps");
+  const questions = parts.filter((p) => p.label === "Questions for you");
+  const notes = parts.filter((p) => p.label !== "Questions for you" && p.label !== "Next steps");
+  if (!steps.length) return [...questions, ...notes];
+  const list = steps
+    .map((p) =>
+      /^\s*(?:[-*+]\s|\d+[.)]\s|~~~|`{3})/m.test(p.body)
+        ? p.body
+        : p.body.replace(/^(\S.*)/gm, "- $1"),
+    )
+    .join("\n");
+  return [
+    { label: "Next steps", body: list },
+    ...questions, ...notes,
+  ];
 }
 
 export function terminalReplies() {
@@ -71,7 +101,7 @@ export function terminalReplies() {
 }
 export function requestSections(prompt: string) {
   const guide =
-    "\n\n[Unless the user requests a different format, lead with a one-line recommendation. Use Markdown headings for Why, How, and Next steps.]";
+    "\n\n[Unless the user requests a different format, lead with a one-line recommendation. Use Markdown headings for Why, How, and Next steps. Group open questions under Questions for you and background under Supporting notes when needed.]";
   return [...prompt].length + guide.length <= 12000 ? prompt + guide : prompt;
 }
 function markdown(text: string, color: boolean) {
@@ -110,7 +140,8 @@ function markdown(text: string, color: boolean) {
         )
         .join("");
       return (
-        (quoted ? "│ " : "") + (heading ? emphasis(result, 1, 22) : result)
+        (quoted ? "│ " : "") +
+        (heading ? paint(emphasis(result, 1, 22), "gold", stdout) : result)
       );
     })
     .join("\n");
@@ -125,44 +156,52 @@ export async function showReply(
     return;
   }
   const answer = normalizeQuotedTitles(raw);
-  const parts = replyParts(answer);
-  const sections = Array.from(
-    new Set(parts.map((p) => p.label).filter((v): v is string => !!v)),
-  );
+  const parts = replyParts(answer, true);
+  const sections = parts.filter((p) => p.label === "Why" || p.label === "How" || p.label === "Supporting notes");
   const color = process.env.NO_COLOR === undefined;
-  if (!sections.length) {
-    console.log(markdown(answer, color));
-    return;
-  }
-  const open = new Set<string>();
-  const reader = read ? undefined : promptReader();
-  const question = read ?? reader!.question;
+  const open = new Set<number>();
+  const reader = !read && sections.length ? promptReader() : undefined;
+  const question = read ?? reader?.question;
   const controls =
-    sections.map((s) => s[0].toLowerCase() + " = " + s).join(" · ") +
+    sections.map((s, i) => String(i + 1) + " = " + s.label).join(" · ") +
     " · Enter to continue ❯ ";
   try {
     for (;;) {
       const body = parts
         .map((p) => {
           if (!p.label) return markdown(p.body, color);
-          const expanded = open.has(p.label);
+          if (p.label === "Next steps" || p.label === "Questions for you")
+            return (
+              paint(p.label, "mint", stdout) +
+              "\n" +
+              markdown(p.body, color)
+            );
+          const index = sections.indexOf(p);
+          const expanded = open.has(index);
           return (
-            (expanded ? "▾ " : "▸ ") +
-            p.label +
-            (expanded ? "\n" + markdown(p.body, color) : "")
+            paint(
+              (expanded ? "▾ " : "▸ ") + p.label + " [" + (index + 1) + "]",
+              "purple",
+              stdout,
+            ) + (expanded ? "\n" + markdown(p.body, color) : "")
           );
         })
         .filter(Boolean)
         .join("\n\n");
       stdout.write(body + "\n");
-      const key = (await question(controls)).toLowerCase();
+      if (!sections.length || !question) break;
+      const key = (await question(controls)).trim().toLowerCase();
       if (!key || key === "q") break;
-      const section = sections.find((s) =>
-        [s.toLowerCase(), s[0].toLowerCase()].includes(key),
+      const index = sections.findIndex((s, i) =>
+        [
+          String(i + 1),
+          s.label!.toLowerCase(),
+          s.label![0].toLowerCase(),
+        ].includes(key),
       );
-      if (section) {
-        if (open.has(section)) open.delete(section);
-        else open.add(section);
+      if (index >= 0) {
+        if (open.has(index)) open.delete(index);
+        else open.add(index);
       }
       // Replace the previous reply in place when it fits in the viewport.
       // Longer replies remain accessible in terminal scrollback.

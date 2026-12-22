@@ -140,7 +140,7 @@ def saved_credential(identifier):
     return token
 
 
-def invoke(identifier, prompt, token, *, timeout, session_id, multi_id=None, website=None):
+def invoke(identifier, prompt, token, *, timeout, session_id, multi_id=None, website=None, attachment=None):
     """Send exactly one paid request using the resolved credential."""
     if identifier == SPONSORED:
         raise InputRequired(PRE_BUILT)
@@ -161,13 +161,15 @@ def invoke(identifier, prompt, token, *, timeout, session_id, multi_id=None, web
         payload = {"prompt": style_prompt(prompt)}
     if website:
         payload["website_url"] = website
+    if attachment:
+        payload["attachment"] = attachment
     reply = request(path, payload, token=token, label="Asking the Multi", timeout=timeout)
     if not isinstance(reply, dict) or not isinstance(reply.get("response"), str) or not reply["response"].strip():
         raise RuntimeError("The Multi returned an invalid response.")
     return reply
 
 
-def ask(identifier, prompt, as_json=False, *, show_cost=True, timeout=450, website=None):
+def ask(identifier, prompt, as_json=False, *, show_cost=True, timeout=450, website=None, attachment=None):
     token = saved_credential(identifier)
     if prompt == "-" and not scripted():
         prompt = sys.stdin.read()
@@ -177,7 +179,7 @@ def ask(identifier, prompt, as_json=False, *, show_cost=True, timeout=450, websi
     emit("request_started", payer="creator", credits=cost)
     if show_cost:
         status(f"Creator pays {cost} credit{'s' if cost > 1 else ''} per request.")
-    reply = invoke(identifier, prompt, token, timeout=timeout, session_id=uuid.uuid4().hex, **({"website": website} if website else {}))
+    reply = invoke(identifier, prompt, token, timeout=timeout, session_id=uuid.uuid4().hex, attachment=attachment, **({"website": website} if website else {}))
     emit("request_completed", payer="creator", credits=cost)
     if not scripted():
         if as_json:

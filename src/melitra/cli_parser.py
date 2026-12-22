@@ -21,9 +21,10 @@ INTRO = (
 INSTALL = "Add a Multi with melitra use access --plugin FILE.zip or melitra use access --name NAME."
 _FIRST = [
     ("melitra", "Open the guide, main menu, or installed Multi chat"),
+    ("melitra project [PATH]", "Bring a project and select guided sources for a Multi"),
     ("melitra menu", "Ask one Multi, choose a session host, check credits, or revisit the guide"),
     ("melitra login", "Sign in with your Melitra account in the browser"),
-    ("melitra list", "See pre-built and installed Multis"),
+    ("melitra list", "See pre-built, custom, and installed Multis"),
     (TEMPLATE_COMMAND, "Ask a pre-built Multi with your own credits"),
     ("melitra feedback", "Report a problem to Melitra support"),
 ]
@@ -32,7 +33,7 @@ QUICK_START = (
     "First commands\n"
     + "".join(f"  {command:<{_WIDTH}}{text}\n" for command, text in _FIRST)
     + "\nIn the guide, press Tab to fill the suggested question or paste a multiline prompt. Enter sends.\n"
-    + "After the first reply, choose Claude Code or Codex and invite ChiefTechnicalMulti, WebDevMulti, or both.\n"
+    + "Choose a local checkout, review your project and take its feedback into multiplayer with Claude Code or Codex.\n"
     + "Type /menu at any guide prompt to open the main menu. Use q at the catalog or empty Enter at the question, host or team prompt to finish.\n"
     + "In Claude Code, type start for the suggested task and /multi-replies to expand Why and How.\n"
     + "In Codex, edit the opening task and press Enter to launch. Each Multi reviews once per shared user turn.\n"
@@ -120,16 +121,23 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
         argv[index] = "multiplayer"
     if argv[index : index + 1] == ["multiplayer"]:
         register_multiplayer(sub)
+    demo = sub.add_parser("demo", help="Play an offline CLI walkthrough")
+    demo.add_argument("example", choices=["chowder"])
+    project = sub.add_parser("project", help="Bring a project and choose sources for a Multi")
+    project.add_argument("location", nargs="?", help="Local checkout (defaults to the current repository)")
+    project.add_argument("--preview-only", action="store_true", help="Show the selected paths without submitting files")
     register_sources(sub)
     register_update(sub)
     register_history(sub)
+    sub.add_parser("get-started", help="Review a local project and hand the feedback to a coding assistant")
     sub.add_parser("menu", help="Ask one Multi, choose a session host, check credits, or revisit the guide")
     templates = sub.add_parser("templates", help="List hosted templates (melitra --list) or ask one using your credits")
     templates.add_argument("name", nargs="?", help="Published template name")
     templates.add_argument("prompt", nargs="?", help="Question, or - to read standard input")
-    templates.add_argument("--website", metavar="URL", help="Review this public page with the template")
+    templates.add_argument("--file", action="append", type=Path, metavar="PATH", help="Attach a local review file")
+    templates.add_argument("--website", help="Include this public design-system or code URL with the review")
     templates.add_argument("--json", action="store_true", help="Print the result as JSON")
-    listing = sub.add_parser("list", help="List published templates and installed Multis (alias: --list)")
+    listing = sub.add_parser("list", help="List published templates, your custom Multis, and installed Multis (alias: --list)")
     register_settings(sub)
     register_integration(sub)
     feedback = sub.add_parser(
@@ -156,6 +164,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
             "status",
             "list",
             "create",
+            "resume",
             "sources",
             "interview",
             "vibe",
@@ -167,10 +176,12 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     )
     author.add_argument("name", nargs="?")
     author.add_argument("files", nargs="*")
+    author.add_argument("--file", dest="extra_files", metavar="PATH", action="append", help="Select a Build source. Repeat for more files.")
     recipient = sub.add_parser("use", help="Access a shared Multi and send a request")
     recipient.add_argument("action", nargs="?", choices=["access", "request", "list", "forget"])
     recipient.add_argument("identifier", nargs="?")
     recipient.add_argument("prompt", nargs="?")
+    recipient.add_argument("--file", dest="files", type=Path, action="append", default=[], help="Attach a file to a request. Repeat for more files.")
     recipient.add_argument("--plugin", type=Path)
     recipient.add_argument(
         "--name", dest="amp_name", metavar="NAME", help="Local display name for access"

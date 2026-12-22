@@ -19,6 +19,8 @@ npx melitra use access --plugin Reviewer.zip --name Reviewer
 npx melitra ask --multi Reviewer "What assumption should we test first?"
 ```
 
+Try the guided project workflow with `melitra project . --preview-only` in a local checkout. Select sources for ChiefTechnicalMulti, WebDevMulti, or a custom Multi before submitting a review.
+
 ## Use the SDK
 
 ```typescript
@@ -53,7 +55,7 @@ Install `melitra` with your project's package manager, such as `npm install meli
 
 ## CLI coverage
 
-Run `npx melitra` in a terminal to open the getting-started guide. Amplie accompanies the five steps from browser sign-in and your first template question through choosing a coding assistant and inviting a team. After sign-in, `npx melitra` opens the main menu. Choose **5** to revisit the guide. Each selected template can spend one caller credit per shared host turn.
+Run `npx melitra` in a terminal to open the getting-started guide. Amplie guides you from sign-in through choosing a local checkout and reviewing its sources, then into multiplayer with Claude Code or Codex. After sign-in, `npx melitra` opens the main menu. Choose **1** or run `melitra get-started` to revisit the guide. The reviewing Multi joins automatically. Approve implementation with `y` to send the feedback to the chosen coding assistant. Each selected template can spend one caller credit per shared host turn.
 
 Terminal replies show the recommendation first. At the reply prompt, type **w** or **h** and press Enter to expand or collapse Why or How. Press Enter on an empty prompt to continue.
 
