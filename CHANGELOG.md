@@ -2,6 +2,20 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## Python 1.4.0 and npm 1.1.0
+
+- Start a project review from your checkout in either the Python or TypeScript CLI. Choose a Multi, describe what you want reviewed, and select files yourself or ask Claude Code or Codex to suggest them.
+- Check the sources before approving the paid review. After reading the feedback, choose whether to hand it to your coding assistant for implementation.
+- Compare up to 10 pages before and after implementation with WebDevMulti. The portable HTML report shows desktop and mobile captures and highlights changed pixels.
+- Keep reviews focused with source summaries and image-size checks before submission.
+- Try the review flow offline with the included demo.
+
+**Contributors**
+
+- **@corteggiano** built the multi-page comparison viewer with desktop and mobile captures and changed-pixel highlighting.
+- **@corteggiano** improved source discovery, carried the user’s review focus into the Multi’s prompt, added image-size checks, and made CLI tests consistent across terminals.
+- **@tara-raj** built the guided project review and coding-assistant handoff for both CLIs and added the offline demo.
+
 ## Python 1.3.3 and npm 1.0.1
 
 - Ask WebDevMulti to review a public website with `melitra templates WebDevMulti --website melitra.com "Review the homepage"`. Both CLIs also accept a website in the question. Thank you to @tara-raj for this change. [#22](https://github.com/Melitra/melitra-client/pull/22)

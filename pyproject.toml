@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "melitra"
-version = "1.3.3"
+version = "1.4.0"
 description = "Official clients for building and using Melitra Multis. Includes the CLI and Python SDK."
 readme = "README.md"
 license = "Apache-2.0"
