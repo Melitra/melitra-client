@@ -305,6 +305,7 @@ async function reviewBrief(fields, suggestions, ask) {
   const lines = [];
   for (const {id: key, label, question: title, example} of fields) {
     const source = suggestions.find(row => row[key]);
+    section(label);
     console.log(title);
     console.log("For example: " + example);
     if (source) console.log("Suggested from " + source.name + ": " + source[key]);

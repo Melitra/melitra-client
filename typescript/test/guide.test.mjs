@@ -157,6 +157,8 @@ for (const host of ["codex", "claude"])
       if (web) {
         assert.match(args.at(-1), /Desired visual aesthetic: Neon cyberpunk./);
         assert.match(args.at(-1), /Audience: First-time visitors./);
+        assert.match(transcript, /◆ DESIRED VISUAL AESTHETIC/);
+        assert.match(transcript, /◆ AUDIENCE/);
         assert.match(transcript, /No, exit/);
         assert.match(transcript, /\[handoff_incomplete\].*melitra project --resume/);
       }
