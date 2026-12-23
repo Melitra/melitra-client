@@ -14,6 +14,7 @@ type Review = {
   question: string;
   feedback: string;
   task: string;
+  resumeId?: string;
   comparePage?: boolean;
   pages?: string[];
 };
@@ -42,8 +43,8 @@ export async function offerBranch(goal: string, ask: Ask) {
     : "Could not create the branch: " + ((result.stderr || "").trim() || name));
 }
 
-export async function projectWizard(location?: string, preview = false) {
-  const review = await wizard.main(location, preview, [
+export async function projectWizard(location?: string, preview = false, resume?: string) {
+  const review = resume ? wizard.loadReview(resume) : await wizard.main(location, preview, [
     process.execPath,
     process.argv[1],
   ]);
@@ -120,6 +121,7 @@ export async function continueReview(
           if (comparison === "/menu") return "/menu";
           if (comparison) console.log("The assistant will link the finished comparison in its reply.");
         }
+        if (review.resumeId) console.log("Resume this feedback: melitra project --resume " + review.resumeId);
         const started = await launchTeam(
           host,
           [multi],
@@ -127,6 +129,9 @@ export async function continueReview(
           guided,
           close,
         );
+        if (started === false) process.exitCode = 1;
+        if (!started && review.resumeId)
+          console.error("[handoff_incomplete] To reopen the saved feedback without another project review, run melitra project --resume " + review.resumeId);
         if (started && comparison) wizard.finishComparison(comparison);
       }
       return;

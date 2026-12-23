@@ -28,6 +28,7 @@ A Multi is an AI agent shaped by a person's expertise and judgment.
 First commands
   melitra           Open the getting-started guide, main menu, or installed Multi chat
   melitra project [PATH] [--preview-only]  Select project sources for a Multi
+  melitra project --resume ID  Reopen saved feedback without another paid review
   melitra get-started  Ask a question, review your project and enter multiplayer
   melitra menu      Ask a Multi, check credits, or revisit the guide
   melitra login     Sign in with your Melitra account in the browser
@@ -124,7 +125,11 @@ async function main() {
     if (step !== "chowder" || name) throw new Error("Use melitra demo chowder.");
     return createRequire(import.meta.url)("./chowder-demo.cjs").run();
   }
-  if (command === "project") return projectWizard(step, v["preview-only"]);
+  if (command === "project") {
+    if (v.resume !== undefined && (!v.resume || step || v["preview-only"]))
+      throw new Error("Use melitra project --resume ID on its own.");
+    return projectWizard(step, v["preview-only"], v.resume);
+  }
   if (v.version) {
     console.log("melitra " + version);
     return;

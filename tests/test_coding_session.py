@@ -218,9 +218,11 @@ def test_implementation_offers_a_new_branch_and_shares_code_only_when_allowed(mo
     monkeypatch.setattr(coding_session, "launch", launch)
     monkeypatch.setattr(session, "run_session", Mock())
     review = {"cwd": str(tmp_path), "reviewer":{"revision_id":"skill_"+"a"*32,"kind":"owned","name":"WebDevMulti"},
-              "feedback":"Fix the link.", "question":"Review the landing page!", "task":"Implement it."}
+              "resumeId":"saved-review", "feedback":"Fix the link.", "question":"Review the landing page!", "task":"Implement it."}
     coding_session.continue_review(review, display=False)
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
+    assert "[handoff_incomplete]" in captured.err and "melitra project --resume saved-review" in out
     assert "Changes will go on branch docs-work, which has 1 uncommitted file." in out
     assert "Switched to multi/review-the-landing-page. Uncommitted files came along." in out
     branch = run(["git", "branch", "--show-current"], cwd=tmp_path, capture_output=True, text=True).stdout

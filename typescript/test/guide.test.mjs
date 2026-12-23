@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once } from "node:events";
 import { mayShare } from "../dist/participation.js";
+import { guideFixture } from "./project-guide-fixture.mjs";
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const fixtureId = "skill_" + "a".repeat(32);
 const fakeGrant = "mbc_" + "a".repeat(43);
@@ -45,7 +46,7 @@ for (const host of ["codex", "claude"])
       const hostLog = join(home, "host.json");
       writeFileSync(
         join(home, host),
-        "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),team:JSON.parse(require('node:fs').readFileSync(process.env.MELITRA_SESSION_REVIEW)).team}));",
+        "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),team:JSON.parse(require('node:fs').readFileSync(process.env.MELITRA_SESSION_REVIEW)).team}));" + (web ? "process.exit(1);" : ""),
         { mode: 0o700 },
       );
       const mock = join(home, "local-test.mjs");
@@ -55,6 +56,7 @@ for (const host of ["codex", "claude"])
     for(const s of [process.stdin,process.stdout,process.stderr]) Object.defineProperty(s,"isTTY",{value:true});
     for(const s of [process.stdout,process.stderr]) Object.assign(s,{columns:100,rows:32});
     globalThis.fetch=async(url,options)=>{
+      if(url.endsWith('/cli/project-review-guide/1/${web ? "webdev" : "general"}'))return Response.json(${JSON.stringify(guideFixture(web ? "webdev" : "general"))});
       if(url.endsWith('/companion-amps'))return Response.json({amps:[{id:'${fixtureId}',name:'${multi}',published:true,available:true,kind:'template',suggested_prompt:'Review my plan.'}]});
       if(url.endsWith('access?stage=login'))return Response.json({authorized:true,compute_mode:'melitra'});
       if(url.endsWith('/credits'))return Response.json({remaining:5,used:1});
@@ -101,6 +103,7 @@ for (const host of ["codex", "claude"])
           "What would you like " + multi + " to review?",
           "Review the README.",
         ],
+        ...(web ? [["Which visual direction?", "Neon cyberpunk."], ["Who will use it?", "First-time visitors."]] : []),
         ["Send these sources for feedback using one credit?", "y"],
         ["Choose a participant [3]", host === "codex" ? "2" : "1"],
         ["Proceed with implementation? [y/N]", "y"],
@@ -117,7 +120,7 @@ for (const host of ["codex", "claude"])
       child.stdout.on("data", chunk);
       child.stderr.on("data", chunk);
       const [code] = await once(child, "close");
-      assert.equal(code, 0, transcript);
+      assert.equal(code, web ? 1 : 0, transcript);
       assert.equal(position, prompts.length);
       assert.match(transcript, /Getting started  ■■■■■■  6\/6 complete/);
       assert.match(
@@ -151,8 +154,22 @@ for (const host of ["codex", "claude"])
       assert(args.some((a) => a.includes("Stop")));
       assert.equal(args.at(-2), "--");
       assert.match(args.at(-1), /Use the project README/);
-      assert.match(args.at(-1), /implement the applicable changes/);
-      assert.match(args.at(-1), /If the feedback has nothing to implement, say so/);
+      if (web) {
+        assert.match(args.at(-1), /Desired visual aesthetic: Neon cyberpunk./);
+        assert.match(args.at(-1), /Audience: First-time visitors./);
+        assert.match(transcript, /◆ DESIRED VISUAL AESTHETIC/);
+        assert.match(transcript, /◆ AUDIENCE/);
+        assert.match(transcript, /No, exit/);
+        assert.match(transcript, /\[handoff_incomplete\].*melitra project --resume/);
+      }
+      const id = transcript.match(/melitra project --resume ([a-f0-9-]{36})/)[1];
+      const resumed = spawnSync(process.execPath, [cli, "project", "--resume", id], {
+        cwd: home, env: {...process.env, HOME: home}, input: "q\n", encoding: "utf8", timeout: 5000,
+      });
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.match(resumed.stdout, /Use the project README/);
+      assert.doesNotMatch(resumed.stdout, /Send these sources for feedback/);
+      assert.match(args.at(-1), /Fixture implementation instructions/);
       assert.match(args.at(-1), /last 2,500 characters of each reply/);
       assert.match(transcript, /Changes will go on branch /);
     },

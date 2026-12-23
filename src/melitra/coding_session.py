@@ -142,10 +142,18 @@ def continue_review(review, *, guided=False, display=True):
                                 raise ui.OpenMenu
                             print("The assistant will link the finished comparison in its reply.")
                     task += comparison["handoff"] if comparison else ""
+                    resume_id = review.get("resumeId")
+                    if resume_id:
+                        print(f"Resume this feedback: melitra project --resume {resume_id}")
                     started = launch(host, team, task, guided=guided, implement=True)
+                    if not started and resume_id:
+                        print(f"[handoff_incomplete] To reopen the saved feedback without another project review, "
+                               f"run melitra project --resume {resume_id}", file=sys.stderr)
                     if started and comparison:
                         data.write_text(json.dumps({"comparison": comparison}))
                         finish_comparison(script, data, comparison)
+                    if started is False:
+                        return False
             return
         amp = InstalledMulti("template/" + reviewer["revision_id"], reviewer["name"],
                              published_template_only=reviewer["kind"] != "owned")
@@ -212,7 +220,8 @@ def launch(host, team, suggestion, *, guided=False, implement=False):
     if host == "codex" or implement:
         print(f"Start {HOSTS[host]} in {Path.cwd()}. Your selected Multis will receive each shared message, "
               f"the assistant’s reply, and recent conversation. Up to {len(team)} of your credits per turn.")
-        print("If Codex requests hook trust, review the Melitra hook in /hooks to enable feedback.")
+        if host == "codex":
+            print("If Codex requests hook trust, review the Melitra hook in /hooks to enable feedback.")
         task = suggestion if implement else ui.guide_answer(ui.template_question(suggestion, session=True))
         if not task:
             return
@@ -243,6 +252,9 @@ def launch(host, team, suggestion, *, guided=False, implement=False):
                 args.extend(["-c", f"hooks.{event}=[{{hooks=[{{{fields}}}]}}]"])
         if guided:
             ui.intro_progress(6)
+        if host == "claude":
+            print("Claude Code may highlight ‘No, exit’ at its folder trust prompt. Enter confirms the highlighted choice. "
+                  "If you trust this checkout, select ‘Yes, I trust this folder’ before pressing Enter.")
         status(f"✓ Opening {HOSTS[host]} in {Path.cwd()}")
         result = subprocess.run([binary, *args, *task_args], check=False,
                                 env={**os.environ, "MELITRA_SESSION_REVIEW": str(state)})
