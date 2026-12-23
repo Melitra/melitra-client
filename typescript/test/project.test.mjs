@@ -77,7 +77,7 @@ test("project selection previews offline and sends only confirmed files to the c
     "https://example.org/design",
     join(root, "assets/brand logo.svg").replaceAll(" ", "\\ "),
     "'" + join(root, "UX design-chat.txt") + "'",
-    "Review the header", "Use the existing ink tokens", "Returning mobile users",
+    "Review the header", "Warm and handmade", "Returning mobile users",
     "y",
   ]);
   await run(["3", "New Multi", "1", "s", "/answers", "1", "extra.txt",
@@ -87,7 +87,7 @@ test("project selection previews offline and sends only confirmed files to the c
     .split("\n")
     .map((line) => JSON.parse(line));
   assert.deepEqual(review.slice(0, 2), ["templates", "WebDevMulti"]);
-  assert.match(review[2], /Style: Use the existing ink tokens\nAudience: Returning mobile users/);
+  assert.match(review[2], /Desired visual aesthetic: Warm and handmade\nAudience: Returning mobile users/);
   assert.deepEqual(review.slice(3), [
     "--file",
     join(root, "assets/brand logo.svg"),
@@ -227,7 +227,7 @@ else console.log(data);
     assert.equal(answers.length, 0);
 
     const webRows = [
-      {path: "theme.css", reason: "Design system · checkout spacing", style: "Keep the spacing scale."},
+      {path: "theme.css", reason: "Design system · checkout spacing", style: "Clean and minimal."},
       {path: "logo.svg", reason: "Icons, images and logos · checkout header", audience: "Unselected suggestion"},
       {path: "handoff.md", reason: "Design decisions · mobile header decision"},
     ];
@@ -241,7 +241,7 @@ else console.log(data);
     const webSent = JSON.parse(readFileSync(join(root, "sent.json")));
     assert.deepEqual(webSent.slice(0, 2), ["templates", "WebDevMulti"]);
     assert.deepEqual(webSent.filter((_, i) => webSent[i-1] === "--file"), [join(root, "theme.css"), join(root, "handoff.md")]);
-    assert.match(webSent[2], /Style: Keep the spacing scale/);
+    assert.match(webSent[2], /Desired visual aesthetic: Clean and minimal/);
     assert.doesNotMatch(webSent[2], /Unselected suggestion/);
     assert.deepEqual(webAnswers, []);
   }

@@ -388,7 +388,7 @@ cd my-project
 melitra project --preview-only
 ```
 
-After source selection, both CLIs ask which style to follow and who the project is for. Each question includes an example. When Claude Code or Codex finds evidence in a selected file, the CLI shows the filename and suggests an answer you can edit, accept, or skip with `-`. Confirmed answers go to the reviewing Multi and the implementation assistant.
+After source selection, both CLIs ask what look and feel you want (for example, neon cyberpunk or warm and handmade) and who the project is for. Each question includes an example. When Claude Code or Codex finds evidence in a selected file, the CLI shows the filename and suggests an answer you can edit, accept, or skip with `-`. Confirmed answers go to the reviewing Multi and the implementation assistant.
 
 A completed project review prints `melitra project --resume ID`. Run it from any folder on the same device to reopen the feedback and choose an assistant without paying for another project review. Feedback is saved locally in `~/.melitra/project-reviews/ID.json`. You can delete that file when you no longer need the shortcut. Resuming still asks before implementation, and shared Multi turns use the usual credits. At Claude Code’s workspace trust prompt, Enter confirms the highlighted option, which may be **No, exit**.
 

@@ -101,7 +101,7 @@ for (const host of ["codex", "claude"])
           "What would you like " + multi + " to review?",
           "Review the README.",
         ],
-        ["Which style from the selected sources", "Keep the existing typography."],
+        ["What look and feel do you want", "Neon cyberpunk."],
         ["Who is the audience for this project", "First-time visitors."],
         ["Send these sources for feedback using one credit?", "y"],
         ["Choose a participant [3]", host === "codex" ? "2" : "1"],
@@ -153,7 +153,7 @@ for (const host of ["codex", "claude"])
       assert(args.some((a) => a.includes("Stop")));
       assert.equal(args.at(-2), "--");
       assert.match(args.at(-1), /Use the project README/);
-      assert.match(args.at(-1), /Style: Keep the existing typography./);
+      assert.match(args.at(-1), /Desired visual aesthetic: Neon cyberpunk./);
       assert.match(args.at(-1), /Audience: First-time visitors./);
       if (web) {
         assert.match(transcript, /No, exit/);
