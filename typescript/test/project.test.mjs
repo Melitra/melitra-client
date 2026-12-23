@@ -13,13 +13,39 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import wizardModule from "../dist/project-wizard.cjs";
 
+import { guideFixture } from "./project-guide-fixture.mjs";
+const originalFetch = globalThis.fetch;
 const previousHome = process.env.HOME;
 const reviewHome = mkdtempSync(join(tmpdir(), "melitra-review-home-"));
-test.before(() => { process.env.HOME = reviewHome; });
+test.before(() => {
+  process.env.HOME = reviewHome;
+  globalThis.fetch = async url => {
+    assert.match(url, /^https:\/\/api\.melitra\.com\/v1\/cli\/project-review-guide\/1\/(general|webdev)$/);
+    return Response.json(guideFixture(url.split("/").at(-1)));
+  };
+});
 test.after(() => {
+  globalThis.fetch = originalFetch;
   if (previousHome === undefined) delete process.env.HOME;
   else process.env.HOME = previousHome;
   rmSync(reviewHome, {recursive: true, force: true});
+});
+
+test("a custom Multi named WebDevMulti cannot receive the built-in questions", async t => {
+  const root = mkdtempSync(join(tmpdir(), "custom-guide-"));
+  t.after(() => rmSync(root, {recursive: true, force: true}));
+  execFileSync("git", ["init", "-q", root]);
+  const answers = ["4", "WebDevMulti", ""];
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    requests.push(url);
+    return Response.json(guideFixture("webdev"));
+  });
+  await assert.rejects(wizardModule.wizard({projectPath: root, cli: ["unused"],
+    ask: async prompt => { assert.ok(answers.length, prompt); return answers.shift(); },
+  }), /project_guide_unavailable/);
+  assert.deepEqual(requests, ["https://api.melitra.com/v1/cli/project-review-guide/1/general"]);
+  assert.equal(answers.length, 0);
 });
 
 test("project selection previews offline and sends only confirmed files to the chosen flow", async (t) => {
@@ -177,14 +203,14 @@ test("developer reviews and builds preview a local commit and attach its summary
       } });
     assert.deepEqual(entries, []);
   };
-  await run(["1","","3","s","s","s","1","1","Review this incident","","","n"]);
+  await run(["1","","3","s","s","s","1","1","Review this incident","n"]);
   assert(lines.some(l => l.includes("timeout.md · Decision record")));
   assert(lines.some(l => l.includes("outage.md · Incident review")));
-  await run(["4","My Multi","","3","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","","","n"]);
+  await run(["4","My Multi","","3","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","n"]);
   assert(lines.some(l => l.includes("Could not preview that commit locally")));
   assert(lines.some(l => l.includes("Bound retries after an outage") && l.includes("outage.md")));
   assert.throws(() => readFileSync(log), {code:"ENOENT"});
-  await run(["4","My Multi","","3","s","s","s","s",sha,"Review it","","","y"]);
+  await run(["4","WebDevMulti","","3","s","s","s","s",sha,"Review it","y"]);
   await run(["3","New Multi","s","s","s","s",sha,"y"]);
   const calls = readFileSync(log,"utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(calls.map(c => c.args[0]), ["templates","build","build"]);
@@ -218,7 +244,7 @@ else console.log(data);
   writeFileSync(client, 'require("node:fs").writeFileSync("sent.json", JSON.stringify(process.argv.slice(2))); console.log(JSON.stringify({answer:"Reviewed"}));');
   for (const [host, pick] of [["claude", "1"], ["codex", "2"]]) {
     writeFileSync(join(root, host), mock, { mode: 0o755 });
-    const answers = ["1", "", pick, "Review my design", "2", "new.md", "", "", "", "y"];
+    const answers = ["1", "", pick, "Review my design", "2", "new.md", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(answers.length, prompt); return answers.shift(); }});
     const sent = JSON.parse(readFileSync(join(root, "sent.json")));
@@ -234,7 +260,7 @@ else console.log(data);
     for (const {path} of webRows) writeFileSync(join(root, path), path);
     writeFileSync(join(root, host), mock.replace(JSON.stringify(JSON.stringify(rows)), JSON.stringify(JSON.stringify(webRows)))
       .replace('!args.at(-1).includes("Review my design")',
-        '!["Review checkout", "The user wants this reviewed: checkout.", "Design system:", "Icons, images and logos:", "Design decisions:"].every(term => args.at(-1).includes(term))'));
+        '!["Review checkout", "Target: checkout", "Design system", "Icons, images and logos", "Design decisions"].every(term => args.at(-1).includes(term))'));
     const webAnswers = ["2", "checkout", pick, "Review checkout", "2", "", "", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(webAnswers.length, prompt); return webAnswers.shift(); }});
