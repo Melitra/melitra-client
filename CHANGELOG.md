@@ -2,6 +2,20 @@
 
 All notable changes to the `melitra` package. Versions follow [semantic versioning](https://semver.org/).
 
+## Python 1.4.1 and npm 1.1.1
+
+**Changes**
+
+- In WebDevMulti project reviews, choose a visual aesthetic, such as cyberpunk, and describe your audience. Both questions include examples and let you edit suggestions from your coding assistant.
+- When sources exceed the review limit, both CLIs show the size and explain how to summarize or shorten the material before submitting.
+- If Claude Code exits at the folder trust prompt, use `melitra project --resume ID` to reopen the saved feedback and continue without paying for another review.
+- Both CLIs load project-review instructions from Melitra. The visual aesthetic and audience questions appear only for the built-in WebDevMulti.
+
+**Contributions**
+
+- @corteggiano reviewed and approved the changes to both CLIs.
+- @tara-raj implemented the WebDevMulti questions, source-size guidance, and resumable coding-assistant handoff in both CLIs.
+
 ## Python 1.4.0 and npm 1.1.0
 
 - Start a project review from your checkout in either the Python or TypeScript CLI. Choose a Multi, describe what you want reviewed, and select files yourself or ask Claude Code or Codex to suggest them.
