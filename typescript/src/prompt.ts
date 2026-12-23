@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import type { Interface } from "node:readline/promises";
 import type { ReadLineOptions } from "node:readline";
-export type InputFrame = { hint: string; footer: string; dock?: boolean };
+export type InputFrame = { hint: string; footer: string; initial?: string; dock?: boolean };
 type Reader = {
   rl: Interface;
   closed: AbortController;

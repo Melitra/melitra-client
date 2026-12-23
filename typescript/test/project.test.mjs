@@ -13,6 +13,15 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import wizardModule from "../dist/project-wizard.cjs";
 
+const previousHome = process.env.HOME;
+const reviewHome = mkdtempSync(join(tmpdir(), "melitra-review-home-"));
+test.before(() => { process.env.HOME = reviewHome; });
+test.after(() => {
+  if (previousHome === undefined) delete process.env.HOME;
+  else process.env.HOME = previousHome;
+  rmSync(reviewHome, {recursive: true, force: true});
+});
+
 test("project selection previews offline and sends only confirmed files to the chosen flow", async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "multi-project-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -57,7 +66,7 @@ test("project selection previews offline and sends only confirmed files to the c
     "https://example.org/design",
     "1",
     "1",
-    "Review the header",
+    "Review the header", "", "",
     "n",
   ]);
   assert.throws(() => readFileSync(log), { code: "ENOENT" });
@@ -68,7 +77,7 @@ test("project selection previews offline and sends only confirmed files to the c
     "https://example.org/design",
     join(root, "assets/brand logo.svg").replaceAll(" ", "\\ "),
     "'" + join(root, "UX design-chat.txt") + "'",
-    "Review the header",
+    "Review the header", "Use the existing ink tokens", "Returning mobile users",
     "y",
   ]);
   await run(["3", "New Multi", "1", "s", "/answers", "1", "extra.txt",
@@ -78,6 +87,7 @@ test("project selection previews offline and sends only confirmed files to the c
     .split("\n")
     .map((line) => JSON.parse(line));
   assert.deepEqual(review.slice(0, 2), ["templates", "WebDevMulti"]);
+  assert.match(review[2], /Style: Use the existing ink tokens\nAudience: Returning mobile users/);
   assert.deepEqual(review.slice(3), [
     "--file",
     join(root, "assets/brand logo.svg"),
@@ -167,14 +177,14 @@ test("developer reviews and builds preview a local commit and attach its summary
       } });
     assert.deepEqual(entries, []);
   };
-  await run(["1","","3","s","s","s","1","1","Review this incident","n"]);
+  await run(["1","","3","s","s","s","1","1","Review this incident","","","n"]);
   assert(lines.some(l => l.includes("timeout.md · Decision record")));
   assert(lines.some(l => l.includes("outage.md · Incident review")));
-  await run(["4","My Multi","","3","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","n"]);
+  await run(["4","My Multi","","3","s","s","s","s","deadbeef",sha.slice(0,12),"Review it","","","n"]);
   assert(lines.some(l => l.includes("Could not preview that commit locally")));
   assert(lines.some(l => l.includes("Bound retries after an outage") && l.includes("outage.md")));
   assert.throws(() => readFileSync(log), {code:"ENOENT"});
-  await run(["4","My Multi","","3","s","s","s","s",sha,"Review it","y"]);
+  await run(["4","My Multi","","3","s","s","s","s",sha,"Review it","","","y"]);
   await run(["3","New Multi","s","s","s","s",sha,"y"]);
   const calls = readFileSync(log,"utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.deepEqual(calls.map(c => c.args[0]), ["templates","build","build"]);
@@ -208,7 +218,7 @@ else console.log(data);
   writeFileSync(client, 'require("node:fs").writeFileSync("sent.json", JSON.stringify(process.argv.slice(2))); console.log(JSON.stringify({answer:"Reviewed"}));');
   for (const [host, pick] of [["claude", "1"], ["codex", "2"]]) {
     writeFileSync(join(root, host), mock, { mode: 0o755 });
-    const answers = ["1", "", pick, "Review my design", "2", "new.md", "", "y"];
+    const answers = ["1", "", pick, "Review my design", "2", "new.md", "", "", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(answers.length, prompt); return answers.shift(); }});
     const sent = JSON.parse(readFileSync(join(root, "sent.json")));
@@ -217,20 +227,22 @@ else console.log(data);
     assert.equal(answers.length, 0);
 
     const webRows = [
-      {path: "theme.css", reason: "Design system · checkout spacing"},
-      {path: "logo.svg", reason: "Icons, images and logos · checkout header"},
+      {path: "theme.css", reason: "Design system · checkout spacing", style: "Keep the spacing scale."},
+      {path: "logo.svg", reason: "Icons, images and logos · checkout header", audience: "Unselected suggestion"},
       {path: "handoff.md", reason: "Design decisions · mobile header decision"},
     ];
     for (const {path} of webRows) writeFileSync(join(root, path), path);
     writeFileSync(join(root, host), mock.replace(JSON.stringify(JSON.stringify(rows)), JSON.stringify(JSON.stringify(webRows)))
       .replace('!args.at(-1).includes("Review my design")',
         '!["Review checkout", "The user wants this reviewed: checkout.", "Design system:", "Icons, images and logos:", "Design decisions:"].every(term => args.at(-1).includes(term))'));
-    const webAnswers = ["2", "checkout", pick, "Review checkout", "2", "", "y"];
+    const webAnswers = ["2", "checkout", pick, "Review checkout", "2", "", "", "", "y"];
     await wizardModule.wizard({projectPath:root, cli:[process.execPath, client], guided:true,
       ask: async prompt => { assert.ok(webAnswers.length, prompt); return webAnswers.shift(); }});
     const webSent = JSON.parse(readFileSync(join(root, "sent.json")));
     assert.deepEqual(webSent.slice(0, 2), ["templates", "WebDevMulti"]);
     assert.deepEqual(webSent.filter((_, i) => webSent[i-1] === "--file"), [join(root, "theme.css"), join(root, "handoff.md")]);
+    assert.match(webSent[2], /Style: Keep the spacing scale/);
+    assert.doesNotMatch(webSent[2], /Unselected suggestion/);
     assert.deepEqual(webAnswers, []);
   }
 });
@@ -248,7 +260,7 @@ test("a rejected PNG review preserves CSS and requires fresh consent before resu
     console.log(JSON.stringify({answer:'Reviewed'}));`);
   for (const [first, second, expectedCalls] of [["y","n",1], ["y","y",2], ["t","y",1]]) {
     writeFileSync(join(root, "calls"), "");
-    const answers = ["2", "", "3", "theme.css", "logo.png", "s", "Review header", first, second];
+    const answers = ["2", "", "3", "theme.css", "logo.png", "s", "Review header", "", "", first, second];
     const review = await wizardModule.wizard({projectPath:root, cli:[process.execPath, client],
       ask: async prompt => {assert.ok(answers.length, prompt); return answers.shift();}});
     const calls = readFileSync(join(root, "calls"),"utf8").trim().split("\n").map(line => JSON.parse(line));
@@ -280,7 +292,7 @@ test("a review without sign-in asks to sign in at the end and sends the same rev
     if (!fs.existsSync(${JSON.stringify(signedIn)})) { console.error("Run melitra login to resume."); process.exit(1); }
     console.log(JSON.stringify({answer: "Use the ink token.", reviewer: {name: "WebDevMulti"}}));`);
   const prompts = [];
-  const input = ["2", "", "3", "1", "s", "s", "Do the tokens cover the header?", "y", ""];
+  const input = ["2", "", "3", "1", "s", "s", "Do the tokens cover the header?", "", "", "y", ""];
   const review = await wizardModule.wizard({
     projectPath: root,
     cli: [process.execPath, client],
@@ -334,7 +346,7 @@ console.log("Tokens: --ink is #000 at src/tokens.css:1.");`, { mode: 0o755 });
   writeFileSync(client, `const fs = require("node:fs"), args = process.argv.slice(2);
     fs.writeFileSync(${JSON.stringify(join(root, "sent.json"))}, JSON.stringify(args.map(a => fs.existsSync(a) ? [a, fs.readFileSync(a, "utf8")] : a)));
     console.log(JSON.stringify({answer: "Use the ink token."}));`);
-  const input = ["2", "header in app.tsx", "3", "src/tokens.css, src/small.css", "s", "s", "x".repeat(2001), "Review http://localhost:3000/ on mobile", "Do the tokens cover the header?", "", "y"];
+  const input = ["2", "header in app.tsx", "3", "src/tokens.css, src/small.css", "s", "s", "x".repeat(2001), "Review http://localhost:3000/ on mobile", "Do the tokens cover the header?", "", "", "", "y"];
   const lines = [];
   t.mock.method(console, "log", (...args) => lines.push(args.join(" ")));
   await wizardModule.wizard({ projectPath: root, cli: [process.execPath, client], close() {},

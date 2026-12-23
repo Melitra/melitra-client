@@ -362,7 +362,7 @@ def wizard_node():
     return None
 
 
-def project_wizard(location=None, preview=False, *, guided=False, choose_folder=False):
+def project_wizard(location=None, preview=False, *, guided=False, choose_folder=False, resume=None):
     from tempfile import TemporaryDirectory
     node = wizard_node()
     if not node:
@@ -374,7 +374,7 @@ def project_wizard(location=None, preview=False, *, guided=False, choose_folder=
     with TemporaryDirectory() as folder:
         result_file = Path(folder) / "review.json"
         mode = "choose-folder" if choose_folder else "guide" if guided else "preview" if preview else "run"
-        result = subprocess.run([node, script, location or "", mode,
+        result = subprocess.run([node, script, resume or location or "", "resume" if resume else mode,
                                  str(result_file), sys.executable, "-I", "-c", entry, str(package.parent)])
         if result.returncode:
             raise SystemExit(result.returncode)
@@ -383,7 +383,8 @@ def project_wizard(location=None, preview=False, *, guided=False, choose_folder=
             if guided:
                 return review
             from .coding_session import continue_review
-            return continue_review(review)
+            if continue_review(review) is False:
+                raise SystemExit(1)
 
 
 def main():
@@ -417,6 +418,10 @@ def main():
         return
     if args.command == "project":
         try:
+            if args.resume is not None:
+                if not args.resume or args.location or args.preview_only:
+                    parser.error("Use melitra project --resume ID on its own.")
+                return project_wizard(resume=args.resume)
             return project_wizard(args.location, args.preview_only)
         except KeyboardInterrupt:
             parser.exit(130, "\nStopped.\n")

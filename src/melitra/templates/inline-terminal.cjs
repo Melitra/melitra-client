@@ -145,6 +145,7 @@ async function framedQuestion(rl, input, frame, signal) {
   stdout.write(ink("─".repeat(width()), 90) + "\n");
   const accent = stdout.getColorDepth?.() >= 8 ? "1;38;5;214" : "1;93";
   const answer = rl.question(ink("❯ ", accent), { signal });
+  if (frame.initial) rl.write(frame.initial);
   decorate();
   // Clear only decorations below the buffer; readline redraws its text.
   function before(_, key) {

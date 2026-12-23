@@ -125,6 +125,7 @@ Resume with melitra session --resume ID. Only the first active Multi resumes."""
     demo.add_argument("example", choices=["chowder"])
     project = sub.add_parser("project", help="Bring a project and choose sources for a Multi")
     project.add_argument("location", nargs="?", help="Local checkout (defaults to the current repository)")
+    project.add_argument("--resume", metavar="ID", help="Reopen saved feedback without another paid review")
     project.add_argument("--preview-only", action="store_true", help="Show the selected paths without submitting files")
     register_sources(sub)
     register_update(sub)

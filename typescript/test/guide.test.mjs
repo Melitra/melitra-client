@@ -45,7 +45,7 @@ for (const host of ["codex", "claude"])
       const hostLog = join(home, "host.json");
       writeFileSync(
         join(home, host),
-        "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),team:JSON.parse(require('node:fs').readFileSync(process.env.MELITRA_SESSION_REVIEW)).team}));",
+        "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(process.env.HOST_LOG,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),team:JSON.parse(require('node:fs').readFileSync(process.env.MELITRA_SESSION_REVIEW)).team}));" + (web ? "process.exit(1);" : ""),
         { mode: 0o700 },
       );
       const mock = join(home, "local-test.mjs");
@@ -101,6 +101,8 @@ for (const host of ["codex", "claude"])
           "What would you like " + multi + " to review?",
           "Review the README.",
         ],
+        ["Which style from the selected sources", "Keep the existing typography."],
+        ["Who is the audience for this project", "First-time visitors."],
         ["Send these sources for feedback using one credit?", "y"],
         ["Choose a participant [3]", host === "codex" ? "2" : "1"],
         ["Proceed with implementation? [y/N]", "y"],
@@ -117,7 +119,7 @@ for (const host of ["codex", "claude"])
       child.stdout.on("data", chunk);
       child.stderr.on("data", chunk);
       const [code] = await once(child, "close");
-      assert.equal(code, 0, transcript);
+      assert.equal(code, web ? 1 : 0, transcript);
       assert.equal(position, prompts.length);
       assert.match(transcript, /Getting started  ■■■■■■  6\/6 complete/);
       assert.match(
@@ -151,6 +153,19 @@ for (const host of ["codex", "claude"])
       assert(args.some((a) => a.includes("Stop")));
       assert.equal(args.at(-2), "--");
       assert.match(args.at(-1), /Use the project README/);
+      assert.match(args.at(-1), /Style: Keep the existing typography./);
+      assert.match(args.at(-1), /Audience: First-time visitors./);
+      if (web) {
+        assert.match(transcript, /No, exit/);
+        assert.match(transcript, /\[handoff_incomplete\].*melitra project --resume/);
+      }
+      const id = transcript.match(/melitra project --resume ([a-f0-9-]{36})/)[1];
+      const resumed = spawnSync(process.execPath, [cli, "project", "--resume", id], {
+        cwd: home, env: {...process.env, HOME: home}, input: "q\n", encoding: "utf8", timeout: 5000,
+      });
+      assert.equal(resumed.status, 0, resumed.stderr);
+      assert.match(resumed.stdout, /Use the project README/);
+      assert.doesNotMatch(resumed.stdout, /Send these sources for feedback/);
       assert.match(args.at(-1), /implement the applicable changes/);
       assert.match(args.at(-1), /If the feedback has nothing to implement, say so/);
       assert.match(args.at(-1), /last 2,500 characters of each reply/);

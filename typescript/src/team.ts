@@ -135,7 +135,10 @@ export async function launchTeam(
         label(process.cwd()) +
         ". Up to " +
         team.length +
-        " of your credits per shared turn. Review the Melitra hook in /hooks if Codex requests trust.",
+        " of your credits per shared turn. " +
+        (host === "claude"
+          ? "Claude Code may highlight ‘No, exit’ at its folder trust prompt. Enter confirms the highlighted choice. If you trust this checkout, select ‘Yes, I trust this folder’ before pressing Enter."
+          : "Review the Melitra hook in /hooks if Codex requests trust."),
     );
     const task = question
       ? await question("Opening task, or Enter to finish: ", suggestion)
